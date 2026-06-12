@@ -1,0 +1,30 @@
+# Live-ISO variant of units/moold.service: waits for the on-boot sensor
+# build, and drops to 'moold' (the login user owns the name 'mool' here).
+[Unit]
+Description=Mool semantic sensor daemon (moold)
+Requires=moold-sensors-build.service
+After=moold-sensors-build.service local-fs.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/lib/mool/venv/bin/python /usr/lib/mool/moold/mool_enricher.py
+Environment=MOOL_USER=moold
+Environment=MOOL_DB=/var/lib/mool/spans.db
+Environment=MOOL_BPF_OBJ=/usr/lib/mool/moold/mool_sensor.bpf.o
+Environment=HF_HOME=/var/lib/mool/hf-cache
+Environment=HF_HUB_OFFLINE=1
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_SYS_ADMIN CAP_MAC_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+# BPF charges RLIMIT_MEMLOCK on pre-5.11 kernels; the bounding set above
+# filters CAP_SYS_RESOURCE, so the daemon cannot raise the limit itself.
+LimitMEMLOCK=infinity
+# No StateDirectory: it would re-chown /var/lib/mool to root:root on every
+# start (unit runs as root), fighting tmpfiles.d's 2770 moold:moold.
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

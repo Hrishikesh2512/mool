@@ -1,0 +1,11 @@
+# Socket-activates intentd: zero resident cost until the first intent.
+[Unit]
+Description=Mool intent daemon socket
+
+[Socket]
+ListenStream=%t/mool/intentd.sock
+SocketMode=0600
+DirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target

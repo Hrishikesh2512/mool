@@ -1,0 +1,14 @@
+[Unit]
+Description=Compile Mool BPF sensors against the running kernel
+# CO-RE would tolerate a prebuilt object, but the ISO is built inside a
+# container whose kernel (WSL2/whatever) has foreign BTF -- so vmlinux.h
+# is generated from the *live* kernel here instead. Takes ~5s once.
+ConditionPathExists=!/usr/lib/mool/moold/mool_sensor.bpf.o
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/make -C /usr/lib/mool/moold mool_sensor.bpf.o
+
+[Install]
+WantedBy=multi-user.target

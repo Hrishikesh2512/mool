@@ -1,0 +1,46 @@
+/* Mool OS bar -- install as ~/.config/waybar/style.css */
+* {
+    font-family: "JetBrainsMono Nerd Font", monospace;
+    font-size: 13px;
+    min-height: 0;
+}
+
+window#waybar {
+    background: rgba(26, 27, 38, 0.92);
+    color: #c0caf5;
+}
+
+#workspaces button {
+    padding: 0 8px;
+    color: #565f89;
+    border-bottom: 2px solid transparent;
+}
+#workspaces button.active {
+    color: #7aa2f7;
+    border-bottom: 2px solid #7aa2f7;
+}
+
+/* the semantic task: states fed by mool-status's "class" field */
+#custom-mool {
+    padding: 0 14px;
+    border-radius: 4px;
+    margin: 3px 0;
+}
+#custom-mool.active {
+    color: #1a1b26;
+    background: #7aa2f7;
+    font-weight: bold;
+}
+#custom-mool.idle {
+    color: #565f89;
+}
+#custom-mool.offline {
+    color: #f7768e;
+}
+
+#cpu, #memory, #battery, #clock, #tray, #window {
+    padding: 0 8px;
+    color: #a9b1d6;
+}
+#battery.warning  { color: #e0af68; }
+#battery.critical { color: #f7768e; }

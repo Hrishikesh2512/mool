@@ -1,0 +1,39 @@
+# Mool OS live image package set (one per line, alphabetical)
+# -- boot/base ------------------------------------------------------------
+amd-ucode
+base
+intel-ucode
+linux
+linux-firmware
+linux-headers
+mkinitcpio
+mkinitcpio-archiso
+networkmanager
+polkit
+sudo
+# -- mool sensor toolchain (BPF object is built on first boot) -------------
+bpf
+clang
+libbpf
+llvm
+make
+pahole
+# -- mool runtime -----------------------------------------------------------
+git
+python
+python-pip
+sqlite
+# -- visual layer (Phase 4) -------------------------------------------------
+foot
+hyprland
+mako
+mesa
+neovim
+noto-fonts
+ttf-jetbrains-mono-nerd
+waybar
+wofi
+xdg-desktop-portal-hyprland
+xorg-xwayland
+# -- conveniences -----------------------------------------------------------
+htop

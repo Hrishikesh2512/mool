@@ -1,0 +1,10 @@
+# Parent slice for all mool-task-* units. One cgroup subtree to rule them:
+# moold's eBPF sensors filter on membership of this subtree, which is the
+# kernel-level enforcement of the opt-in observation policy.
+[Unit]
+Description=Mool intent task scopes
+
+[Slice]
+# Soft guardrails so a runaway task can't starve the session.
+MemoryHigh=70%
+TasksMax=4096

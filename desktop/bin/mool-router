@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""
+mool-router -- dynamic workspace routing for Mool task scopes.
+
+Subscribes to Hyprland's event socket (.socket2.sock). On every openwindow
+event it resolves the window's owning systemd unit the same way moold
+attributes kernel events: window -> pid -> /proc/<pid>/cgroup. If the
+cgroup path contains mool-task-<slug>, the window is moved to a workspace
+*named* <slug> (created on first use by Hyprland), focus following.
+
+Windows outside mool-tasks.slice are left exactly where they appeared.
+Started from hyprland.conf via `exec-once = mool-router`.
+"""
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+CGROUP_RE = re.compile(r"mool-task-([a-z0-9-]+)\.(?:service|scope)")
+
+
+def log(msg):
+    print(f"mool-router: {msg}", file=sys.stderr, flush=True)
+
+
+def event_socket_path():
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not sig:
+        sys.exit("mool-router: not inside a Hyprland session")
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+    return f"{runtime}/hypr/{sig}/.socket2.sock"
+
+
+def hyprctl(*args, as_json=False):
+    argv = ["hyprctl"] + (["-j"] if as_json else []) + list(args)
+    proc = subprocess.run(argv, capture_output=True, text=True)
+    if proc.returncode != 0:
+        return None
+    return json.loads(proc.stdout) if as_json else proc.stdout
+
+
+def slug_of_window(addr_hex):
+    """openwindow gives a bare hex address; clients list uses 0x-prefixed.
+    The window can lag the clients list by a beat, so retry briefly."""
+    for _attempt in range(4):
+        clients = hyprctl("clients", as_json=True) or []
+        client = next((c for c in clients
+                       if c.get("address", "").lstrip("0x") == addr_hex.lstrip("0x")),
+                      None)
+        if client:
+            try:
+                cgroup = open(f"/proc/{client['pid']}/cgroup").read()
+            except OSError:
+                return None       # window's process already gone
+            m = CGROUP_RE.search(cgroup)
+            return m.group(1) if m else None
+        time.sleep(0.05)
+    return None
+
+
+def handle(line):
+    name, _, data = line.partition(">>")
+    if name != "openwindow":
+        return
+    # openwindow>>ADDRESS,WORKSPACENAME,CLASS,TITLE
+    fields = data.split(",", 3)
+    addr, current_ws = fields[0], fields[1] if len(fields) > 1 else ""
+    slug = slug_of_window(addr)
+    if not slug or current_ws == slug:
+        return
+    hyprctl("dispatch", "movetoworkspace", f"name:{slug},address:0x{addr}")
+    log(f"0x{addr} -> workspace '{slug}'")
+
+
+def main():
+    path = event_socket_path()
+    while True:
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.connect(path)
+                log(f"listening on {path}")
+                buf = b""
+                while True:
+                    chunk = s.recv(4096)
+                    if not chunk:
+                        raise ConnectionError("event socket closed")
+                    buf += chunk
+                    while b"\n" in buf:
+                        line, buf = buf.split(b"\n", 1)
+                        try:
+                            handle(line.decode("utf-8", "replace"))
+                        except Exception as e:   # routing must never die
+                            log(f"event error: {e}")
+        except (OSError, ConnectionError) as e:
+            log(f"reconnecting after: {e}")
+            time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()

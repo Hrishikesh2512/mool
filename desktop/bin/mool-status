@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""
+mool-status -- Waybar custom module (return-type: json, interval: 2).
+
+Asks intentd over its unix socket for `status` (which compiles to
+systemctl --output=json, so the task list comes back as structure, not
+table text). The *displayed* task is the one whose named workspace is
+focused, falling back to the first active task. Elapsed time comes from
+the unit's ActiveEnterTimestampMonotonic.
+
+Output classes for style.css: active | idle | offline.
+"""
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SOCKET_PATH = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "mool" / "intentd.sock"
+TASK_RE = re.compile(r"^mool-task-([a-z0-9-]+)\.(?:service|scope)$")
+
+
+def emit(text, css_class, tooltip):
+    # waybar reads UTF-8 regardless of locale; never die on encoding
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+    print(json.dumps({"text": text, "class": css_class,
+                      "tooltip": tooltip}, ensure_ascii=False))
+
+
+def intentd_units():
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(1.5)
+        s.connect(str(SOCKET_PATH))
+        with s.makefile("rw", encoding="utf-8") as f:
+            f.write(json.dumps({"intent": "status"}) + "\n")
+            f.flush()
+            resp = json.loads(f.readline())
+    if not resp.get("ok"):
+        raise RuntimeError(resp.get("error", "intentd error"))
+    # executor output: status lines + the systemctl json blob as one element
+    for element in resp.get("output", []):
+        element = element.strip()
+        if element.startswith("["):
+            return json.loads(element)
+    return []
+
+
+def elapsed_str(unit):
+    out = subprocess.run(
+        ["systemctl", "--user", "show", unit,
+         "--property=ActiveEnterTimestampMonotonic", "--value"],
+        capture_output=True, text=True).stdout.strip()
+    if not out.isdigit() or out == "0":
+        return ""
+    secs = time.clock_gettime(time.CLOCK_MONOTONIC) - int(out) / 1e6
+    if secs < 60:
+        return "<1m"
+    if secs < 3600:
+        return f"{int(secs // 60)}m"
+    return f"{int(secs // 3600)}h{int(secs % 3600 // 60):02d}m"
+
+
+def focused_workspace():
+    try:
+        ws = json.loads(subprocess.run(["hyprctl", "-j", "activeworkspace"],
+                                       capture_output=True, text=True).stdout)
+        return ws.get("name", "")
+    except (OSError, json.JSONDecodeError):
+        return ""
+
+
+def main():
+    try:
+        units = intentd_units()
+    except Exception as e:
+        emit("○ mool", "offline", f"intentd unreachable: {e}")
+        return 0
+
+    tasks = {}      # slug -> unit name
+    holding = False
+    for u in units:
+        if u.get("active") != "active":
+            continue
+        if u.get("unit") == "mool-hold-awake.service":
+            holding = True
+            continue
+        m = TASK_RE.match(u.get("unit", ""))
+        if m:
+            tasks[m.group(1)] = u["unit"]
+
+    if not tasks:
+        emit("○ no task" + (" ☕" if holding else ""), "idle",
+             "Super+Space to begin an intent")
+        return 0
+
+    focused = focused_workspace()
+    slug = focused if focused in tasks else next(iter(tasks))
+    elapsed = elapsed_str(tasks[slug])
+    text = f"◉ {slug}" + (f" · {elapsed}" if elapsed else "")
+    if holding:
+        text += " ☕"
+    tooltip = "\n".join(f"{'▸' if s == slug else ' '} {s}  ({elapsed_str(unit)})"
+                        for s, unit in tasks.items())
+    if holding:
+        tooltip += "\n☕ holding machine awake"
+    emit(text, "active", tooltip)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

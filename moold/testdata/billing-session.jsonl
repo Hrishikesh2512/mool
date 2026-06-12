@@ -1,0 +1,17 @@
+# Synthetic event stream: ~38 minutes of work inside mool-task-billing.
+# ts_off = seconds from replay base. Mirrors what the sensor mesh emits.
+{"type": "register", "cgid": 4242, "unit": "mool-task-billing"}
+{"type": "exec", "ts_off": 0, "cgid": 4242, "pid": 5100, "comm": "foot", "path": "/usr/bin/foot", "argv": ["foot"]}
+{"type": "exec", "ts_off": 4, "cgid": 4242, "pid": 5104, "comm": "nvim", "path": "/usr/bin/nvim", "argv": ["nvim", "+88", "models/invoice.py"]}
+{"type": "open", "ts_off": 5, "cgid": 4242, "path": "/home/kharak/work/billing/models/invoice.py", "mode": "rw"}
+{"type": "open", "ts_off": 6, "cgid": 4242, "path": "/usr/share/nvim/runtime/syntax/python.vim", "mode": "r"}
+{"type": "open", "ts_off": 240, "cgid": 4242, "path": "/home/kharak/work/billing/tests/test_billing.py", "mode": "rw"}
+{"type": "exec", "ts_off": 900, "cgid": 4242, "pid": 5130, "comm": "python", "path": "/usr/bin/python3", "argv": ["python", "-m", "pytest", "tests/test_billing.py"]}
+{"type": "open", "ts_off": 901, "cgid": 4242, "path": "/home/kharak/work/billing/pyproject.toml", "mode": "r"}
+{"type": "open", "ts_off": 901, "cgid": 4242, "path": "/home/kharak/work/billing/tests/conftest.py", "mode": "r"}
+{"type": "open", "ts_off": 902, "cgid": 4242, "path": "/home/kharak/work/billing/models/proration.py", "mode": "r"}
+{"type": "exec", "ts_off": 1800, "cgid": 4242, "pid": 5161, "comm": "git", "path": "/usr/bin/git", "argv": ["git", "diff", "models/invoice.py"]}
+{"type": "open", "ts_off": 2250, "cgid": 4242, "path": "/home/kharak/work/billing/models/invoice.py", "mode": "rw"}
+# ambient exec outside any scope: goes to exec_log, never sessionized
+{"type": "exec", "ts_off": 2255, "cgid": 999, "pid": 6000, "comm": "htop", "path": "/usr/bin/htop", "argv": ["htop"]}
+{"type": "exit", "ts_off": 2280, "cgid": 4242}

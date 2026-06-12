@@ -1,0 +1,10 @@
+# Build artifacts (ISO, logs, VM-control helpers live here)
+out/
+
+# Python
+__pycache__/
+*.pyc
+
+# Local tooling state
+.claude/
+nohup.out

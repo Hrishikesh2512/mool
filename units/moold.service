@@ -1,0 +1,41 @@
+[Unit]
+Description=Mool semantic sensor daemon (moold)
+After=local-fs.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/lib/mool/venv/bin/python /usr/lib/mool/moold/mool_enricher.py
+# Starts as root only to load + attach the BPF object, then drops itself to
+# user 'mool' holding exactly CAP_BPF + CAP_PERFMON (see drop_privileges()).
+# The bounding set below is what root may use *before* that drop:
+#   BPF/PERFMON       load programs, maps, ringbuf
+#   SYS_ADMIN/MAC_ADMIN  attach the lsm/file_open hook
+#   SETUID/SETGID/CHOWN  perform the drop and hand /var/lib/mool to 'mool'
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_SYS_ADMIN CAP_MAC_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+# BPF charges RLIMIT_MEMLOCK on pre-5.11 kernels; the bounding set above
+# filters CAP_SYS_RESOURCE, so the daemon cannot raise the limit itself.
+LimitMEMLOCK=infinity
+# No StateDirectory: the unit runs as root (drops privileges itself), and
+# StateDirectory= would re-chown /var/lib/mool to root:root on every start,
+# fighting the tmpfiles.d rule (2770 moold:moold) the session relies on.
+Environment=MOOL_DB=/var/lib/mool/spans.db
+Environment=MOOL_BPF_OBJ=/usr/lib/mool/moold/mool_sensor.bpf.o
+# Embedding model cache must live somewhere 'mool' can write (pre-bake it
+# in the image build; moold should never need the network).
+Environment=HF_HOME=/var/lib/mool/hf-cache
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mool
+# read-only: best-effort .git/HEAD reads for branch names in digests
+ProtectHome=read-only
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+# No MemoryDenyWriteExecute: ctypes/libffi callback trampolines need W+X
+# pages. Revisit when the ring consumer is rewritten in C against the
+# generated skeleton (mool_sensor.skel.h).
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

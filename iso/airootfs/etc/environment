@@ -1,0 +1,3 @@
+# Shared span store: written by moold (system), read by intentd and the
+# desktop scripts (user session). PAM imports this into every session.
+MOOL_DB=/var/lib/mool/spans.db

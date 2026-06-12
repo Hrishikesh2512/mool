@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""
+mool-hud -- the Mool HUD launcher (bind to Super+Space).
+
+Opens wofi in dmenu mode pre-populated with the most recent activity span
+per task (straight from spans.db, read-only). Three input behaviors:
+
+  * pick a listed span        -> resume it (the span's own digest is used
+                                 as the vector query: an exact-ish match)
+  * type "verb args..."       -> passed to intentd verbatim
+                                 (start/resume/gather/hold/release/status)
+  * type anything else        -> treated as `resume <text>`
+
+The intent goes to intentd's unix socket (socket-activated, so intentd
+need not be running); falls back to the intentd CLI if the socket is
+unavailable. Outcome is surfaced via notify-send.
+"""
+
+import json
+import os
+import re
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+VERBS = ("start", "resume", "gather", "hold", "release", "status")
+SOCKET_PATH = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "mool" / "intentd.sock"
+DB_CANDIDATES = [os.environ.get("MOOL_DB"), "/var/lib/mool/spans.db",
+                 str(Path("~/.local/share/mool/spans.db").expanduser())]
+WOFI = ["wofi", "--dmenu", "--prompt", "mool ❯", "--lines", "14",
+        "--width", "720", "--cache-file", "/dev/null"]
+
+
+def recent_spans():
+    """Latest span per task, newest task first."""
+    for db_path in filter(None, DB_CANDIDATES):
+        if not Path(db_path).exists():
+            continue
+        try:
+            db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            rows = db.execute(
+                "SELECT task, digest, MAX(ended_at) FROM spans "
+                "GROUP BY task ORDER BY 3 DESC LIMIT 12").fetchall()
+            db.close()
+            return rows
+        except sqlite3.Error:
+            continue
+    return []
+
+
+def send_intent(intent):
+    """-> (ok, lines). Socket first, CLI fallback."""
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(5.0)
+            s.connect(str(SOCKET_PATH))
+            with s.makefile("rw", encoding="utf-8") as f:
+                f.write(json.dumps({"intent": intent}) + "\n")
+                f.flush()
+                resp = json.loads(f.readline())
+        if resp.get("ok"):
+            return True, resp.get("output", [])
+        return False, [resp.get("error", "unknown error")]
+    except (OSError, json.JSONDecodeError):
+        pass
+    cli = os.environ.get("MOOL_INTENTD") or shutil.which("intentd")
+    argv = [cli] if cli else [sys.executable, "/usr/lib/mool/intentd/intentd.py"]
+    proc = subprocess.run(argv + ["one", intent], capture_output=True, text=True)
+    out = (proc.stdout + proc.stderr).strip().splitlines()
+    return proc.returncode == 0, out
+
+
+def notify(ok, title, lines):
+    if not shutil.which("notify-send"):
+        return
+    subprocess.run(["notify-send", "--app-name=mool",
+                    "--urgency=" + ("normal" if ok else "critical"),
+                    title, "\n".join(lines[:6])])
+
+
+def main():
+    entries, mapping = [], {}
+    for task, digest, _ts in recent_spans():
+        slug = task.removeprefix("mool-task-")
+        line = f"{slug}   ·   {digest[:96]}"
+        entries.append(line)
+        mapping[line] = digest
+
+    wofi = subprocess.run(WOFI, input="\n".join(entries),
+                          capture_output=True, text=True)
+    choice = wofi.stdout.strip()
+    if not choice:                      # dismissed
+        return 0
+
+    if choice in mapping:
+        # quotes would confuse intentd's shlex; the digest works without them
+        query = re.sub(r"[\"']", "", mapping[choice])
+        intent = f"resume {query}"
+    elif choice.split()[0].lower() in VERBS:
+        intent = choice
+    else:
+        intent = f"resume {choice}"
+
+    ok, lines = send_intent(intent)
+    notify(ok, intent if ok else f"failed: {intent}", lines)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

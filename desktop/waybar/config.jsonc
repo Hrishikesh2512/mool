@@ -1,0 +1,50 @@
+// Mool OS status bar -- install as ~/.config/waybar/config.jsonc
+// Center stage belongs to the semantic task, not the clock.
+{
+    "layer": "top",
+    "position": "top",
+    "height": 30,
+    "spacing": 8,
+
+    "modules-left": ["hyprland/workspaces", "hyprland/window"],
+    "modules-center": ["custom/mool"],
+    "modules-right": ["cpu", "memory", "battery", "clock", "tray"],
+
+    "custom/mool": {
+        "exec": "mool-status",
+        "return-type": "json",
+        "interval": 2,
+        "format": "{}",
+        "tooltip": true,
+        // the bar is also a HUD trigger:
+        "on-click": "mool-hud",
+        // middle-click parks the current intent (scope keeps running,
+        // you just stop looking at it):
+        "on-click-middle": "hyprctl dispatch workspace previous"
+    },
+
+    "hyprland/workspaces": {
+        // intent workspaces carry their slug as the label
+        "format": "{name}",
+        "on-click": "activate",
+        "sort-by-name": true
+    },
+
+    "hyprland/window": {
+        "max-length": 48,
+        "separate-outputs": true
+    },
+
+    "cpu":     { "format": "cpu {usage}%", "interval": 5 },
+    "memory":  { "format": "mem {percentage}%", "interval": 5 },
+    "battery": {
+        "format": "bat {capacity}%",
+        "format-charging": "chr {capacity}%",
+        "states": { "warning": 25, "critical": 10 }
+    },
+    "clock": {
+        "format": "{:%a %d %b  %H:%M}",
+        "tooltip-format": "<tt>{calendar}</tt>"
+    },
+    "tray": { "spacing": 8 }
+}

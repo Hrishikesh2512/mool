@@ -1,0 +1,4 @@
+# Everything here ultimately runs on Linux; never let a Windows checkout
+# introduce CRLF into shebanged scripts, units, or configs.
+* text=auto eol=lf
+*.ps1 text eol=crlf

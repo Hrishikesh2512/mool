@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Mool OS archiso profile
+# shellcheck disable=SC2034
+
+iso_name="mool"
+iso_label="MOOL_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
+iso_publisher="Mool OS Project"
+iso_application="Mool OS Live — Semantic Intent OS"
+iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
+install_dir="arch"
+buildmodes=('iso')
+# UEFI-only (GRUB). Modern VMs (Hyper-V gen2, QEMU+OVMF, VirtualBox EFI)
+# and hardware all boot this; add bios.syslinux.* modes if legacy BIOS
+# support is ever needed.
+bootmodes=('uefi-x64.grub.esp' 'uefi-x64.grub.eltorito')
+arch="x86_64"
+pacman_conf="pacman.conf"
+airootfs_image_type="squashfs"
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '19' '-b' '1M')
+
+file_permissions=(
+  ["/etc/sudoers.d/g_wheel"]="0:0:0440"
+  ["/home/mool"]="1000:1000:0750"
+  ["/home/mool/.bash_profile"]="1000:1000:0644"
+  ["/home/mool/.config"]="1000:1000:0755"
+  ["/home/mool/.config/hypr"]="1000:1000:0755"
+  ["/home/mool/.config/hypr/hyprland.conf"]="1000:1000:0644"
+  ["/home/mool/.config/waybar"]="1000:1000:0755"
+  ["/home/mool/.config/waybar/config.jsonc"]="1000:1000:0644"
+  ["/home/mool/.config/waybar/style.css"]="1000:1000:0644"
+  ["/usr/local/bin/intentd"]="0:0:0755"
+  ["/usr/local/bin/mool-hud"]="0:0:0755"
+  ["/usr/local/bin/mool-router"]="0:0:0755"
+  ["/usr/local/bin/mool-status"]="0:0:0755"
+)

@@ -1,0 +1,12 @@
+[Unit]
+Description=Mool intent daemon (user session)
+Requires=mool-intentd.socket
+
+[Service]
+ExecStart=/usr/lib/mool/intentd.py serve
+# intentd talks only to the user manager and its own sqlite db.
+NoNewPrivileges=yes
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share/mool
+PrivateTmp=yes
+Restart=on-failure
