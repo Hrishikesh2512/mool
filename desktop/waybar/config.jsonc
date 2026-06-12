@@ -1,16 +1,25 @@
 // Mool OS status bar -- install as ~/.config/waybar/config.jsonc
 // Center stage belongs to the semantic task, not the clock.
+// Rendered as a floating split-dock: the window is transparent and each
+// module group (left/center/right) is its own frosted-glass pill --
+// see style.css; the blur itself comes from Hyprland (layerrule = blur).
 {
     "layer": "top",
     "position": "top",
-    "height": 30,
-    "spacing": 8,
+    "height": 36,
+    "spacing": 0,
+    "margin-top": 10,
+    "margin-left": 16,
+    "margin-right": 16,
 
     "modules-left": ["hyprland/workspaces", "hyprland/window"],
     "modules-center": ["custom/mool"],
     "modules-right": ["cpu", "memory", "battery", "clock", "tray"],
 
     "custom/mool": {
+        // mool-status asks intentd for `status` over its unix socket and
+        // parses the structured (systemctl --output=json) reply -- never
+        // table text. 2s cadence keeps elapsed-time fresh.
         "exec": "mool-status",
         "return-type": "json",
         "interval": 2,

@@ -22,6 +22,17 @@ import time
 
 CGROUP_RE = re.compile(r"mool-task-([a-z0-9-]+)\.(?:service|scope)")
 
+# Intent workspaces that bring companion apps with them. Launched by the
+# router (outside the task scope: per the v1 privacy policy the browser's
+# file activity is not observed), pinned to the workspace by windowrule,
+# and swapped into the left tile so the terminal keeps the right half.
+WORKSPACE_APPS = {
+    "developer": [["firefox"]],
+}
+LEFT_TILE_CLASS = {
+    "developer": "firefox",
+}
+
 
 def log(msg):
     print(f"mool-router: {msg}", file=sys.stderr, flush=True)
@@ -62,13 +73,53 @@ def slug_of_window(addr_hex):
     return None
 
 
+_companions_up = set()   # workspaces whose apps were already launched
+
+
+def launch_companions(ws):
+    if ws not in WORKSPACE_APPS or ws in _companions_up:
+        return
+    _companions_up.add(ws)
+    for argv in WORKSPACE_APPS[ws]:
+        subprocess.Popen(argv, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        log(f"workspace '{ws}': launched {' '.join(argv)}")
+
+
+def place_companion(ws, addr, win_class):
+    """The browser takes the left tile; the scoped terminal keeps the right."""
+    if LEFT_TILE_CLASS.get(ws) != win_class:
+        return
+    hyprctl("dispatch", "focuswindow", f"address:0x{addr}")
+    hyprctl("dispatch", "swapwindow", "l")
+    log(f"0x{addr} ({win_class}) -> left tile of '{ws}'")
+
+
 def handle(line):
     name, _, data = line.partition(">>")
+
+    if name in ("createworkspace", "createworkspacev2"):
+        # v2: ID,NAME -- v1: NAME
+        ws = data.rsplit(",", 1)[-1]
+        launch_companions(ws)
+        return
+    if name == "destroyworkspace":
+        _companions_up.discard(data.rsplit(",", 1)[-1])
+        return
     if name != "openwindow":
         return
+
     # openwindow>>ADDRESS,WORKSPACENAME,CLASS,TITLE
     fields = data.split(",", 3)
-    addr, current_ws = fields[0], fields[1] if len(fields) > 1 else ""
+    addr = fields[0]
+    current_ws = fields[1] if len(fields) > 1 else ""
+    win_class = fields[2] if len(fields) > 2 else ""
+
+    # companion app already pinned to its workspace by windowrule
+    if current_ws in LEFT_TILE_CLASS:
+        place_companion(current_ws, addr, win_class)
+
     slug = slug_of_window(addr)
     if not slug or current_ws == slug:
         return

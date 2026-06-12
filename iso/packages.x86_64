@@ -35,5 +35,15 @@ waybar
 wofi
 xdg-desktop-portal-hyprland
 xorg-xwayland
+# -- core graphical apps ------------------------------------------------------
+firefox
+mousepad
+pavucontrol
+thunar
+# -- audio + laptop hardware comfort ------------------------------------------
+brightnessctl
+pipewire
+pipewire-pulse
+wireplumber
 # -- conveniences -----------------------------------------------------------
 htop

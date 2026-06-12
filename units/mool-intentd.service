@@ -3,10 +3,15 @@ Description=Mool intent daemon (user session)
 Requires=mool-intentd.socket
 
 [Service]
-ExecStart=/usr/lib/mool/intentd.py serve
+# Run under the image's venv python: sqlite-vec/sentence-transformers live
+# there, and the file itself is installed 0644 (not executable).
+ExecStart=/usr/lib/mool/venv/bin/python /usr/lib/mool/intentd/intentd.py serve
 # intentd talks only to the user manager and its own sqlite db.
 NoNewPrivileges=yes
 ProtectHome=read-only
-ReadWritePaths=%h/.local/share/mool
+# "-": tolerate the dir not existing (fresh live boot) -- a missing
+# ReadWritePaths source otherwise fails the namespace and kills every
+# socket activation (226/NAMESPACE).
+ReadWritePaths=-%h/.local/share/mool
 PrivateTmp=yes
 Restart=on-failure

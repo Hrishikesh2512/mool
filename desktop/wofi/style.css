@@ -1,0 +1,59 @@
+/* Mool OS HUD -- install as ~/.config/wofi/style.css (wofi auto-loads it).
+ *
+ * Dark frosted glass, dead-center of the screen (mool-hud passes
+ * --location center; Hyprland's layerrule = blur, wofi supplies the
+ * backdrop frost behind the rgba tint below).
+ *
+ * Selection must never reflow: every #entry carries a permanent 1px
+ * transparent border and fixed padding, so the highlight only recolors.
+ */
+
+* {
+    font-family: "JetBrainsMono Nerd Font", monospace;
+    font-size: 14px;
+}
+
+window {
+    background-color: rgba(15, 15, 22, 0.60);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 16px;
+    color: #e2e4f0;
+}
+
+#outer-box {
+    padding: 10px;
+}
+
+#input {
+    margin-bottom: 10px;
+    padding: 10px 14px;
+    border: 1px solid rgba(99, 102, 241, 0.35);
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.04);
+    color: #eef0ff;
+}
+#input:focus {
+    border: 1px solid rgba(99, 102, 241, 0.65);
+}
+
+#scroll {
+    margin: 0;
+}
+
+#entry {
+    padding: 8px 12px;
+    border: 1px solid transparent;   /* reserved: highlight never shifts */
+    border-radius: 12px;
+    background-color: transparent;
+}
+#entry:selected {
+    background-color: rgba(99, 102, 241, 0.25);
+    border: 1px solid rgba(99, 102, 241, 0.50);
+}
+
+#text {
+    color: #c3c7e0;
+}
+#entry:selected #text {
+    color: #eef0ff;
+}

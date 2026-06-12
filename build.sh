@@ -60,6 +60,8 @@ install -Dm644 "$REPO/desktop/waybar/config.jsonc" \
         "$AIR/home/mool/.config/waybar/config.jsonc"
 install -Dm644 "$REPO/desktop/waybar/style.css" \
         "$AIR/home/mool/.config/waybar/style.css"
+install -Dm644 "$REPO/desktop/wofi/style.css" \
+        "$AIR/home/mool/.config/wofi/style.css"
 for u in mool-intentd.socket mool-intentd.service mool-tasks.slice; do
     install -Dm644 "$REPO/units/$u" "$AIR/etc/systemd/user/$u"
 done
