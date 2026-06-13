@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""
+mool-launch -- the Mool app launcher (bind Super+A, also the shelf launcher
+button).
+
+A Chrome-OS-*idea* launcher, not a copy: a centered frosted grid of every
+installed application with a search box at the top. Two behaviors:
+
+  * pick / type-and-Enter an app  -> launch its Exec (sandbox-stripped of the
+                                     %f/%u field codes)
+  * type something no app matches  -> the top row becomes
+                                     "  Search the web -- <query>" and Enter
+                                     opens the default browser on a search URL
+
+This is deliberately distinct from the intent HUD (mool-hud, Super+Space):
+that one speaks the mool grammar (start/resume/...). This one launches apps
+and searches the web -- the everyday "open a thing" surface.
+
+No external indexer: .desktop files are parsed directly from the standard
+XDG application dirs, so it works on the offline live image.
+"""
+
+import html
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# Where browsers/searches go. Firefox is in the image; fall back to xdg-open.
+SEARCH_URL = "https://duckduckgo.com/?q={}"
+WOFI = [
+    "wofi", "--dmenu", "--prompt", "search apps & web",
+    "--insensitive", "--lines", "12", "--width", "720",
+    "--location", "center", "--cache-file", "/dev/null",
+    "--allow-markup", "--define", "hide_scroll=true",
+]
+
+
+def app_dirs():
+    """XDG application dirs, system + user, de-duplicated, existing only."""
+    data_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
+    data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    seen, out = set(), []
+    for base in [data_home, *data_dirs.split(":")]:
+        d = Path(base) / "applications"
+        if d.is_dir() and d not in seen:
+            seen.add(d)
+            out.append(d)
+    return out
+
+
+def parse_desktop(path):
+    """-> (name, exec_cmd, terminal_bool) for the [Desktop Entry], or None.
+
+    Skips NoDisplay/Hidden entries the way a real launcher does."""
+    name = exec_cmd = None
+    terminal = False
+    in_entry = False
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("["):
+            in_entry = line == "[Desktop Entry]"
+            continue
+        if not in_entry or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key = key.strip()
+        if key in ("NoDisplay", "Hidden") and val.strip().lower() == "true":
+            return None
+        if key == "Type" and val.strip() != "Application":
+            return None
+        if key == "Name" and name is None:
+            name = val.strip()
+        elif key == "Exec" and exec_cmd is None:
+            exec_cmd = val.strip()
+        elif key == "Terminal":
+            terminal = val.strip().lower() == "true"
+    if name and exec_cmd:
+        return name, exec_cmd, terminal
+    return None
+
+
+def clean_exec(exec_cmd):
+    """Drop the .desktop field codes (%f %u %F %U %i %c %k ...) and any
+    leftover quoting so the command can be exec'd directly."""
+    no_codes = re.sub(r"%[a-zA-Z]", "", exec_cmd).strip()
+    try:
+        return shlex.split(no_codes)
+    except ValueError:
+        return no_codes.split()
+
+
+def collect_apps():
+    """name -> argv, newest definition wins (user dir shadows system)."""
+    apps = {}
+    for d in reversed(app_dirs()):          # system first, user overrides
+        for entry in sorted(d.glob("*.desktop")):
+            parsed = parse_desktop(entry)
+            if not parsed:
+                continue
+            name, exec_cmd, terminal = parsed
+            argv = clean_exec(exec_cmd)
+            if not argv:
+                continue
+            if terminal:
+                argv = ["foot", "-e", *argv]
+            apps[name] = argv
+    return apps
+
+
+def run_wofi(lines):
+    proc = subprocess.run(WOFI, input="\n".join(lines),
+                          capture_output=True, text=True)
+    return proc.stdout.strip()
+
+
+def launch(argv):
+    subprocess.Popen(argv, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def web_search(query):
+    url = SEARCH_URL.format(query.replace(" ", "+"))
+    opener = shutil.which("firefox") or shutil.which("xdg-open")
+    launch([opener, url] if opener else ["xdg-open", url])
+
+
+def main():
+    apps = collect_apps()
+    # The web-search escape hatch is always offered as the last row; wofi
+    # echoes the chosen line back verbatim, so we match on a sentinel prefix.
+    web_row = "  Search the web…"
+    entries = sorted(apps, key=str.lower) + [web_row]
+
+    choice = run_wofi(entries)
+    if not choice:                          # dismissed
+        return 0
+
+    if choice in apps:
+        launch(apps[choice])
+        return 0
+    if choice == web_row:
+        # user picked the sentinel without typing -> open a blank search page
+        web_search("")
+        return 0
+
+    # Free text that matched no app: case-insensitive exact match first,
+    # otherwise treat the whole thing as a web query.
+    lowered = {n.lower(): n for n in apps}
+    hit = lowered.get(choice.lower())
+    if hit:
+        launch(apps[hit])
+        return 0
+    web_search(html.unescape(choice))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

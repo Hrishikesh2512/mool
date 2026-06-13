@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Mool OS wallpaper "nebula" — an alternate for the wallpaper picker
+  (mool-wallpaper). Same neon-glass palette as aurora, calmer: a soft
+  off-center cyan/indigo bloom over graphite, no grid. build.sh rasterizes
+  it to /usr/share/backgrounds/mool/nebula.png.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
+  <defs>
+    <linearGradient id="field" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0"   stop-color="#0a0a11"/>
+      <stop offset="0.6" stop-color="#0e0e16"/>
+      <stop offset="1"   stop-color="#12122a"/>
+    </linearGradient>
+    <radialGradient id="bloom" cx="0.34" cy="0.4" r="0.7">
+      <stop offset="0"   stop-color="#6366f1" stop-opacity="0.45"/>
+      <stop offset="0.5" stop-color="#4f46e5" stop-opacity="0.16"/>
+      <stop offset="1"   stop-color="#4f46e5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bloom2" cx="0.78" cy="0.66" r="0.55">
+      <stop offset="0"   stop-color="#22d3ee" stop-opacity="0.32"/>
+      <stop offset="1"   stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+
+  <rect width="3840" height="2160" fill="url(#field)"/>
+  <rect width="3840" height="2160" fill="url(#bloom)"/>
+  <rect width="3840" height="2160" fill="url(#bloom2)"/>
+
+  <!-- quiet concentric orbit, off to the right -->
+  <g fill="none" stroke="#6366f1" filter="url(#soft)" opacity="0.45">
+    <circle cx="2820" cy="1480" r="320" stroke-width="2" stroke-opacity="0.28"/>
+    <circle cx="2820" cy="1480" r="520" stroke-width="1.5" stroke-opacity="0.16"/>
+    <circle cx="2820" cy="1480" r="760" stroke-width="1" stroke-opacity="0.09"/>
+  </g>
+  <circle cx="3140" cy="1300" r="6" fill="#67e8f9" opacity="0.85"/>
+  <circle cx="2520" cy="1760" r="4" fill="#a5b4fc" opacity="0.7"/>
+
+  <text x="280" y="1900" font-family="Cantarell, 'JetBrainsMono Nerd Font', sans-serif"
+        font-size="110" font-weight="600" fill="#e2e4f0" opacity="0.08"
+        letter-spacing="8">mool</text>
+</svg>

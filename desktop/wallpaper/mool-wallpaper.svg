@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Mool OS default wallpaper. Source SVG; build.sh rasterizes it to
+  /usr/share/backgrounds/mool/mool.png. Abstract graphite -> indigo
+  field with a soft luminous horizon and a faint orbital wordmark,
+  echoing the desktop's col.active_border sweep (3e3b5d -> 6366f1).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
+  <defs>
+    <linearGradient id="field" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0"   stop-color="#0c0c12"/>
+      <stop offset="0.45" stop-color="#15151f"/>
+      <stop offset="1"   stop-color="#241f47"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.72" cy="0.28" r="0.85">
+      <stop offset="0"   stop-color="#6366f1" stop-opacity="0.42"/>
+      <stop offset="0.4" stop-color="#4f46e5" stop-opacity="0.16"/>
+      <stop offset="1"   stop-color="#4f46e5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.18" cy="0.92" r="0.7">
+      <stop offset="0"   stop-color="#3e3b5d" stop-opacity="0.55"/>
+      <stop offset="1"   stop-color="#3e3b5d" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="2.2"/>
+    </filter>
+  </defs>
+
+  <rect width="3840" height="2160" fill="url(#field)"/>
+  <rect width="3840" height="2160" fill="url(#glow)"/>
+  <rect width="3840" height="2160" fill="url(#glow2)"/>
+
+  <!-- orbital arcs: a quiet geometric motif, never loud -->
+  <g fill="none" stroke="#6366f1" filter="url(#soft)" opacity="0.5">
+    <circle cx="2760" cy="640" r="360" stroke-width="2" stroke-opacity="0.30"/>
+    <circle cx="2760" cy="640" r="560" stroke-width="1.5" stroke-opacity="0.18"/>
+    <circle cx="2760" cy="640" r="820" stroke-width="1" stroke-opacity="0.10"/>
+  </g>
+  <circle cx="3120" cy="430" r="7" fill="#c7d2fe" opacity="0.9"/>
+  <circle cx="2360" cy="980" r="5" fill="#a5b4fc" opacity="0.7"/>
+
+  <!-- faint wordmark, lower-left, the same family the bar uses -->
+  <text x="280" y="1860" font-family="Cantarell, 'JetBrainsMono Nerd Font', sans-serif"
+        font-size="120" font-weight="600" fill="#e2e4f0" opacity="0.10"
+        letter-spacing="6">mool</text>
+</svg>

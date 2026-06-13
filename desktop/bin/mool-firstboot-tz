@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+#
+# mool-firstboot-tz -- set the system timezone from the network on first boot.
+#
+# The image ships /etc/localtime -> UTC so systemd-firstboot never blocks the
+# live boot on an interactive timezone prompt. Once there is a network, this
+# upgrades that guess to the machine's real zone via a geo-IP lookup, then
+# stamps itself done so an *installed* system only does it once (on the live
+# image /var is tmpfs, so it simply re-confirms each boot -- harmless).
+#
+# Deliberately NOT ordered on network-online.target: Mool masks
+# NetworkManager-wait-online for boot speed, so that target may never be
+# reached. We just retry the lookup a handful of times and give up quietly.
+set -uo pipefail
+
+STAMP=/var/lib/mool/tz-done
+ZONEINFO=/usr/share/zoneinfo
+
+[[ -f $STAMP ]] && exit 0
+command -v curl >/dev/null || exit 0
+command -v timedatectl >/dev/null || exit 0
+
+tz=""
+for _ in 1 2 3 4 5; do
+    tz="$(curl -fsS --max-time 4 https://ipapi.co/timezone 2>/dev/null || true)"
+    [[ -n $tz && -f "$ZONEINFO/$tz" ]] && break
+    tz=""
+    sleep 3
+done
+
+if [[ -n $tz ]]; then
+    timedatectl set-timezone "$tz" && echo "mool-firstboot-tz: timezone set to $tz"
+    mkdir -p "$(dirname "$STAMP")"
+    echo "$tz" > "$STAMP"
+else
+    echo "mool-firstboot-tz: no network geo lookup; staying on UTC" >&2
+    # no stamp -> we will try again next boot
+fi

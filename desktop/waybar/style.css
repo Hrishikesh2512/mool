@@ -1,4 +1,13 @@
-/* Mool OS bar -- install as ~/.config/waybar/style.css */
+/* Mool OS bars -- install as ~/.config/waybar/style.css
+ *
+ * Neon glass: a dark frosted base (graphite #0e0e16) pushed gamier with an
+ * indigo -> cyan accent (#6366f1 -> #22d3ee) and soft glow on the live
+ * surfaces. Two bars share this sheet; they are told apart by the per-bar
+ * name (window#waybar.top / window#waybar.shelf). The window itself is
+ * transparent -- each module group is its own frosted pill; the real blur
+ * is composited by Hyprland (layerrule = blur, waybar).
+ */
+
 * {
     font-family: "JetBrainsMono Nerd Font", monospace;
     font-size: 13px;
@@ -6,41 +15,125 @@
 }
 
 window#waybar {
-    background: rgba(26, 27, 38, 0.92);
-    color: #c0caf5;
+    background: transparent;
+    color: #e2e4f0;
 }
 
+/* --------------------------------------------- the frosted glass pills */
+.modules-left,
+.modules-center,
+.modules-right {
+    background: rgba(14, 14, 22, 0.62);
+    border: 1px solid rgba(99, 102, 241, 0.18);
+    border-radius: 16px;
+    padding: 0 6px;
+    margin: 0 4px;
+}
+
+/* ---------------------------------------- top bar: left -> intents */
 #workspaces button {
-    padding: 0 8px;
-    color: #565f89;
-    border-bottom: 2px solid transparent;
+    padding: 0 10px;
+    margin: 4px 2px;
+    color: #6b7194;
+    background: transparent;
+    border-radius: 10px;
+    /* keep geometry constant across state flips: border is always there */
+    border: 1px solid transparent;
 }
 #workspaces button.active {
-    color: #7aa2f7;
-    border-bottom: 2px solid #7aa2f7;
+    color: #c7d2fe;
+    background: rgba(99, 102, 241, 0.22);
+    border: 1px solid rgba(99, 102, 241, 0.45);
+}
+#workspaces button:hover {
+    color: #e2e4f0;
+    background: rgba(255, 255, 255, 0.06);
 }
 
-/* the semantic task: states fed by mool-status's "class" field */
+#window {
+    padding: 0 12px;
+    color: #8b91b3;
+}
+
+/* -------------------- top bar: center -> the semantic task (mool-status) */
 #custom-mool {
-    padding: 0 14px;
-    border-radius: 4px;
-    margin: 3px 0;
+    padding: 0 18px;
+    margin: 4px 4px;
+    border-radius: 12px;
+    border: 1px solid transparent;
 }
 #custom-mool.active {
-    color: #1a1b26;
-    background: #7aa2f7;
+    color: #eef0ff;
+    background: rgba(99, 102, 241, 0.30);
+    border: 1px solid rgba(99, 102, 241, 0.55);
     font-weight: bold;
 }
-#custom-mool.idle {
-    color: #565f89;
-}
-#custom-mool.offline {
-    color: #f7768e;
-}
+#custom-mool.idle    { color: #6b7194; }
+#custom-mool.offline { color: #f7768e; }
 
-#cpu, #memory, #battery, #clock, #tray, #window {
-    padding: 0 8px;
+/* ------------------------------------------------ top bar: right -> vitals */
+#cpu, #memory, #network, #bluetooth, #pulseaudio, #battery, #clock {
+    padding: 0 10px;
     color: #a9b1d6;
 }
-#battery.warning  { color: #e0af68; }
-#battery.critical { color: #f7768e; }
+#network.disconnected { color: #f7768e; }
+#pulseaudio.muted     { color: #6b7194; }
+#bluetooth.connected  { color: #22d3ee; }
+#clock                { color: #c7d2fe; }
+#battery.warning      { color: #e0af68; }
+#battery.critical     { color: #f7768e; }
+
+/* ====================================================================== */
+/* the bottom shelf                                                        */
+/* ====================================================================== */
+window#waybar.shelf * { font-size: 18px; }
+
+/* shelf icon buttons: launcher, pinned apps, clipboard, qs, power */
+#custom-launcher,
+#custom-files, #custom-browser, #custom-term, #custom-settings,
+#custom-clipboard, #custom-quicksettings, #custom-power {
+    padding: 0 12px;
+    margin: 4px 2px;
+    color: #c3c7e0;
+    border-radius: 12px;
+    border: 1px solid transparent;
+}
+#custom-launcher {
+    color: #c7d2fe;
+    background: rgba(99, 102, 241, 0.22);
+    border: 1px solid rgba(99, 102, 241, 0.45);
+    margin-right: 6px;
+}
+#custom-launcher:hover,
+#custom-files:hover, #custom-browser:hover, #custom-term:hover,
+#custom-settings:hover, #custom-clipboard:hover,
+#custom-quicksettings:hover {
+    color: #eef0ff;
+    background: rgba(34, 211, 238, 0.16);
+    border: 1px solid rgba(34, 211, 238, 0.40);
+}
+#custom-power { color: #f7768e; }
+#custom-power:hover {
+    color: #ffd7df;
+    background: rgba(247, 118, 142, 0.18);
+    border: 1px solid rgba(247, 118, 142, 0.45);
+}
+
+/* shelf center: the running-window taskbar */
+#taskbar button {
+    padding: 0 8px;
+    margin: 4px 2px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    background: transparent;
+}
+#taskbar button.active {
+    background: rgba(99, 102, 241, 0.22);
+    border: 1px solid rgba(99, 102, 241, 0.45);
+}
+#taskbar button:hover {
+    background: rgba(34, 211, 238, 0.14);
+    border: 1px solid rgba(34, 211, 238, 0.35);
+}
+
+window#waybar.shelf #tray { padding: 0 6px; }

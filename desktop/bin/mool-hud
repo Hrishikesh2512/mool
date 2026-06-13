@@ -31,7 +31,8 @@ SOCKET_PATH = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "mool" / "intent
 DB_CANDIDATES = [os.environ.get("MOOL_DB"), "/var/lib/mool/spans.db",
                  str(Path("~/.local/share/mool/spans.db").expanduser())]
 WOFI = ["wofi", "--dmenu", "--prompt", "mool ❯", "--lines", "14",
-        "--width", "720", "--cache-file", "/dev/null"]
+        "--width", "720", "--location", "center",
+        "--cache-file", "/dev/null"]
 
 
 def recent_spans():

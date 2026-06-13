@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""
+mool-osd -- on-screen volume & brightness control (bound to the XF86 media
+and brightness keys in hyprland.conf).
+
+Adjusts the real device (wpctl for audio, brightnessctl for the backlight)
+and then shows a *replacing* progress notification: the
+`x-canonical-private-synchronous` hint makes each press collapse onto the
+same toast instead of stacking, and the `int:value` hint draws the bar.
+swaync (Phase 2 notification daemon) renders that bar; no dedicated OSD
+package is needed.
+
+Usage: mool-osd {vol-up|vol-down|vol-mute|bright-up|bright-down}
+"""
+
+import subprocess
+import sys
+
+STEP_VOL = "5%"
+STEP_BRIGHT = "5%"
+SINK = "@DEFAULT_AUDIO_SINK@"
+
+
+def run(*argv):
+    return subprocess.run(argv, capture_output=True, text=True)
+
+
+def volume_state():
+    """-> (percent:int, muted:bool) from wpctl get-volume."""
+    out = run("wpctl", "get-volume", SINK).stdout.strip()
+    # "Volume: 0.45" or "Volume: 0.45 [MUTED]"
+    muted = "MUTED" in out
+    pct = 0
+    for tok in out.split():
+        try:
+            pct = round(float(tok) * 100)
+            break
+        except ValueError:
+            continue
+    return pct, muted
+
+
+def brightness_pct():
+    cur = run("brightnessctl", "get").stdout.strip()
+    mx = run("brightnessctl", "max").stdout.strip()
+    try:
+        return round(int(cur) / int(mx) * 100)
+    except (ValueError, ZeroDivisionError):
+        return 0
+
+
+def osd(tag, title, value):
+    """One replacing toast with a progress bar (value 0..100)."""
+    subprocess.run([
+        "notify-send", "--app-name=mool",
+        "-h", f"string:x-canonical-private-synchronous:{tag}",
+        "-h", f"int:value:{max(0, min(100, value))}",
+        "-t", "1200",
+        title, "",
+    ])
+
+
+def main(argv):
+    if len(argv) != 2:
+        print(__doc__.strip())
+        return 2
+    action = argv[1]
+
+    if action == "vol-up":
+        run("wpctl", "set-volume", "-l", "1.5", SINK, f"{STEP_VOL}+")
+    elif action == "vol-down":
+        run("wpctl", "set-volume", SINK, f"{STEP_VOL}-")
+    elif action == "vol-mute":
+        run("wpctl", "set-mute", SINK, "toggle")
+    elif action == "bright-up":
+        run("brightnessctl", "set", f"{STEP_BRIGHT}+")
+    elif action == "bright-down":
+        run("brightnessctl", "set", f"{STEP_BRIGHT}-")
+    else:
+        print(f"mool-osd: unknown action {action!r}", file=sys.stderr)
+        return 2
+
+    if action.startswith("vol") or action == "vol-mute":
+        pct, muted = volume_state()
+        if muted:
+            osd("mool-volume", "󰝟  Muted", 0)
+        else:
+            osd("mool-volume", f"󰕾  Volume {pct}%", pct)
+    else:
+        pct = brightness_pct()
+        osd("mool-brightness", f"󰃟  Brightness {pct}%", pct)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

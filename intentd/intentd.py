@@ -62,6 +62,9 @@ SCORE_FLOOR = 0.25  # below this, refuse to guess what the user meant
 ALLOWED_BINARIES = {"systemd-run", "systemctl"}
 
 TASK_SLICE = "mool-tasks.slice"
+# Closing a task window kills the terminal mid-session; that's the normal
+# end of a task's life, not a failure worth a red unit in systemctl.
+TASK_EXIT_OK = "--property=SuccessExitStatus=1 SIGHUP SIGTERM"
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 
 
@@ -344,7 +347,7 @@ class ActionCompiler:
             intent=f"start {slug}",
             commands=[Command(
                 argv=["systemd-run", "--user", f"--unit={unit}",
-                      f"--slice={TASK_SLICE}",
+                      f"--slice={TASK_SLICE}", TASK_EXIT_OK,
                       f"--description=Mool task: {slug}",
                       f"--property=WorkingDirectory={cwd}",
                       "--", TERMINAL],
@@ -362,7 +365,7 @@ class ActionCompiler:
         ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(span.ended_at))
         commands = [Command(
             argv=["systemd-run", "--user", f"--unit={span.task}",
-                  f"--slice={TASK_SLICE}",
+                  f"--slice={TASK_SLICE}", TASK_EXIT_OK,
                   f"--description=Mool task: {slug} (resumed)",
                   f"--property=WorkingDirectory={span.cwd}",
                   "--", TERMINAL],
@@ -375,7 +378,7 @@ class ActionCompiler:
             edit_cmd.append(top["path"])
             commands.append(Command(
                 argv=["systemd-run", "--user", f"--unit={span.task}-editor",
-                      f"--slice={TASK_SLICE}",
+                      f"--slice={TASK_SLICE}", TASK_EXIT_OK,
                       f"--property=WorkingDirectory={span.cwd}",
                       "--", TERMINAL, "--"] + edit_cmd,
                 description=f"editor at {top['path']}"

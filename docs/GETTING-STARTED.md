@@ -70,7 +70,7 @@ desktop. Real hardware is smooth.
 ### Option B — QEMU inside the build distro
 
 ```powershell
-wsl -d archlinux -u root -- bash -c "pacman -S --noconfirm --needed qemu-desktop edk2-ovmf && qemu-system-x86_64 -enable-kvm -m 6G -smp 2 -bios /usr/share/edk2/x64/OVMF.4m.fd -cdrom /mnt/c/Projects/Personal/Mool/out/mool-*.iso -display gtk"
+wsl -d archlinux -u root -- bash -c "pacman -S --noconfirm --needed qemu-desktop edk2-ovmf && qemu-system-x86_64 -enable-kvm -cpu host -m 6G -smp 2 -bios /usr/share/edk2/x64/OVMF.4m.fd -cdrom /mnt/c/Projects/Personal/Mool/out/mool-*.iso -display gtk"
 ```
 
 (WSLg displays the QEMU window on your Windows desktop. `-enable-kvm`
@@ -124,3 +124,4 @@ sqlite3 /var/lib/mool/spans.db 'SELECT task, digest FROM spans;'
 | Window didn't move to its task workspace | `pgrep -af mool-router`; restart with `mool-router &` and watch its stderr |
 | Black screen in VirtualBox | EFI not enabled on the VM (step A-3), or give it more video memory (Display → 128 MB, 3D accel **off**) |
 | Build fails in WSL with mount/permission errors | re-run; if persistent, check `out\build.log` — and confirm the build ran in the distro, not Git Bash |
+| Full (`MOOL_LITE=0`) image: intents fail with `NumPy was built with baseline optimizations (X86_V2)` | the VM's vCPU hides modern instructions — launch QEMU with `-cpu host` (the doc's one-liner has it); in VirtualBox use the default (host passthrough). Real hardware newer than ~2009 is unaffected |

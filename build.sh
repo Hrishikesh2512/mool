@@ -30,7 +30,7 @@ VENV=/usr/lib/mool/venv
 [[ -d $REPO/iso ]] || die "Mool repo not found at $REPO"
 
 say "[1/6] build dependencies"
-pacman -Syu --noconfirm --needed archiso grub python git
+pacman -Syu --noconfirm --needed archiso grub python git librsvg
 
 say "[2/6] staging profile (repo is the single source of truth)"
 rm -rf "$WORK"
@@ -45,9 +45,11 @@ cp "$REPO"/moold/mool_enricher.py "$REPO"/moold/mool_sensor.bpf.c \
    "$AIR/usr/lib/mool/moold/"
 cp -r "$REPO/moold/testdata" "$AIR/usr/lib/mool/moold/"
 
-for s in mool-hud mool-router mool-status; do
+for s in mool-hud mool-router mool-status mool-launch mool-keys mool-power \
+         mool-osd mool-settings mool-wallpaper mool-persist mool-firstboot-tz; do
     install -Dm755 "$REPO/desktop/bin/$s" "$AIR/usr/local/bin/$s"
 done
+install -Dm755 "$REPO/installer/mool-install" "$AIR/usr/local/bin/mool-install"
 cat > "$AIR/usr/local/bin/intentd" <<'EOF'
 #!/bin/bash
 exec /usr/lib/mool/venv/bin/python /usr/lib/mool/intentd/intentd.py "$@"
@@ -60,6 +62,45 @@ install -Dm644 "$REPO/desktop/waybar/config.jsonc" \
         "$AIR/home/mool/.config/waybar/config.jsonc"
 install -Dm644 "$REPO/desktop/waybar/style.css" \
         "$AIR/home/mool/.config/waybar/style.css"
+install -Dm644 "$REPO/desktop/wofi/style.css" \
+        "$AIR/home/mool/.config/wofi/style.css"
+
+# swaync: notification center + Fedora-grade quick-settings control center.
+install -Dm644 "$REPO/desktop/swaync/config.json" \
+        "$AIR/home/mool/.config/swaync/config.json"
+install -Dm644 "$REPO/desktop/swaync/style.css" \
+        "$AIR/home/mool/.config/swaync/style.css"
+
+# Lock screen (the "front page") and idle daemon. The wallpaper itself is
+# painted by swaybg (exec-once in hyprland.conf), not a config file here.
+for f in hyprlock.conf hypridle.conf; do
+    install -Dm644 "$REPO/desktop/hypr/$f" "$AIR/home/mool/.config/hypr/$f"
+done
+
+# GNOME-grade GTK theming + standard XDG user dirs for the live user.
+install -Dm644 "$REPO/desktop/gtk/settings.ini" \
+        "$AIR/home/mool/.config/gtk-3.0/settings.ini"
+install -Dm644 "$REPO/desktop/gtk/settings.ini" \
+        "$AIR/home/mool/.config/gtk-4.0/settings.ini"
+install -Dm644 "$REPO/desktop/gtk/user-dirs.dirs" \
+        "$AIR/home/mool/.config/user-dirs.dirs"
+for d in Desktop Downloads Documents Music Pictures Videos; do
+    install -d -m755 "$AIR/home/mool/$d"
+done
+
+# Rasterize every wallpaper SVG into the system backgrounds dir. The neon
+# "aurora" is the default (referenced by hyprland.conf's swaybg exec-once and
+# hyprlock.conf); the rest populate the mool-wallpaper picker.
+install -d "$AIR/usr/share/backgrounds/mool"
+for svg in "$REPO"/desktop/wallpaper/*.svg; do
+    rsvg-convert -w 3840 -h 2160 "$svg" \
+        -o "$AIR/usr/share/backgrounds/mool/$(basename "${svg%.svg}").png"
+done
+# Back-compat: keep mool.png pointing at the default for anything still
+# referencing the old name.
+cp "$AIR/usr/share/backgrounds/mool/aurora.png" \
+   "$AIR/usr/share/backgrounds/mool/mool.png"
+
 for u in mool-intentd.socket mool-intentd.service mool-tasks.slice; do
     install -Dm644 "$REPO/units/$u" "$AIR/etc/systemd/user/$u"
 done
@@ -80,8 +121,25 @@ ln -sf ../moold.service \
    "$AIR/etc/systemd/system/multi-user.target.wants/moold.service"
 ln -sf /usr/lib/systemd/system/NetworkManager.service \
    "$AIR/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+ln -sf /usr/lib/systemd/system/bluetooth.service \
+   "$AIR/etc/systemd/system/multi-user.target.wants/bluetooth.service"
+ln -sf /usr/lib/systemd/system/power-profiles-daemon.service \
+   "$AIR/etc/systemd/system/multi-user.target.wants/power-profiles-daemon.service"
+ln -sf ../mool-live-unlock.service \
+   "$AIR/etc/systemd/system/multi-user.target.wants/mool-live-unlock.service"
+ln -sf ../mool-persist.service \
+   "$AIR/etc/systemd/system/multi-user.target.wants/mool-persist.service"
+ln -sf ../mool-firstboot-tz.service \
+   "$AIR/etc/systemd/system/multi-user.target.wants/mool-firstboot-tz.service"
+ln -sf /usr/lib/systemd/system/systemd-timesyncd.service \
+   "$AIR/etc/systemd/system/multi-user.target.wants/systemd-timesyncd.service"
 ln -sf ../mool-intentd.socket \
    "$AIR/etc/systemd/user/sockets.target.wants/mool-intentd.socket"
+
+# Faster boot: NetworkManager-wait-online stalls multi-user until the link is
+# up (often many seconds, pointless for a desktop). Mask it -- mool-firstboot-tz
+# retries on its own and timesyncd syncs whenever a network appears.
+ln -sf /dev/null "$AIR/etc/systemd/system/NetworkManager-wait-online.service"
 
 say "[4/6] python venv ($([ "$LITE" = 1 ] && echo lite || echo full))"
 rm -rf "$VENV"

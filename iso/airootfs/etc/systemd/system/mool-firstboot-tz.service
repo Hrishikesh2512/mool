@@ -1,0 +1,16 @@
+# Upgrade the shipped UTC guess to the machine's real timezone via a geo-IP
+# lookup, once a network exists. Runs after NetworkManager (not on
+# network-online.target, which Mool's boot tuning may never reach) and retries
+# internally; systemd-timesyncd then keeps the clock synced over NTP.
+[Unit]
+Description=Set Mool timezone from network geolocation (first boot)
+After=NetworkManager.service
+Wants=NetworkManager.service
+ConditionPathExists=!/var/lib/mool/tz-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mool-firstboot-tz
+
+[Install]
+WantedBy=multi-user.target
