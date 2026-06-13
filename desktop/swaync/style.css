@@ -1,0 +1,141 @@
+/* Mool OS swaync -- install as ~/.config/swaync/style.css.
+ *
+ * Neon glass to match the bars and wofi: graphite base (#0e0e16), indigo
+ * (#6366f1) -> cyan (#22d3ee) accents, soft glow. The control center is the
+ * quick-settings panel; the backdrop blur is composited by Hyprland
+ * (layerrule = blur, swaync-control-center / swaync-notification-window).
+ */
+
+* {
+    font-family: "JetBrainsMono Nerd Font", "Cantarell", sans-serif;
+    font-size: 14px;
+}
+
+/* ---------------------------------------------------- notifications */
+.notification {
+    margin: 8px 10px 0 10px;
+    padding: 0;
+    border-radius: 14px;
+    background: rgba(14, 14, 22, 0.78);
+    border: 1px solid rgba(99, 102, 241, 0.28);
+}
+.notification-content {
+    padding: 10px 12px;
+    color: #e2e4f0;
+}
+.notification.critical {
+    border: 1px solid rgba(247, 118, 142, 0.55);
+}
+.notification .summary { color: #eef0ff; font-weight: bold; }
+.notification .body    { color: #c3c7e0; }
+.close-button {
+    background: rgba(247, 118, 142, 0.18);
+    color: #ffd7df;
+    border-radius: 10px;
+    margin: 6px;
+    padding: 0 8px;
+}
+.close-button:hover { background: rgba(247, 118, 142, 0.40); }
+
+/* the synchronized OSD toast (mool-osd) renders as a normal notification
+ * with an inline progress bar */
+progressbar, progress, trough {
+    border-radius: 8px;
+}
+progressbar progress {
+    background: linear-gradient(90deg, #6366f1, #22d3ee);
+}
+trough {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+/* --------------------------------------------------- control center */
+.control-center {
+    margin: 0;
+    padding: 14px;
+    border-radius: 18px;
+    background: rgba(14, 14, 22, 0.72);
+    border: 1px solid rgba(99, 102, 241, 0.30);
+    color: #e2e4f0;
+}
+
+.widget-title {
+    color: #eef0ff;
+    font-size: 17px;
+    font-weight: bold;
+    margin: 4px 4px 10px 4px;
+}
+.widget-title > button {
+    color: #c7d2fe;
+    background: rgba(99, 102, 241, 0.18);
+    border: 1px solid rgba(99, 102, 241, 0.35);
+    border-radius: 10px;
+    padding: 4px 10px;
+}
+.widget-title > button:hover {
+    background: rgba(34, 211, 238, 0.18);
+    border: 1px solid rgba(34, 211, 238, 0.40);
+}
+
+.widget-dnd {
+    margin: 4px;
+    color: #c3c7e0;
+}
+.widget-dnd > switch {
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+}
+.widget-dnd > switch:checked {
+    background: #6366f1;
+}
+
+/* toggle grid */
+.widget-buttons-grid {
+    margin: 6px 2px;
+    padding: 0;
+}
+.widget-buttons-grid > flowbox > flowboxchild > button {
+    margin: 4px;
+    padding: 12px 8px;
+    border-radius: 14px;
+    color: #c3c7e0;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(99, 102, 241, 0.18);
+}
+.widget-buttons-grid > flowbox > flowboxchild > button:hover {
+    color: #eef0ff;
+    background: rgba(34, 211, 238, 0.16);
+    border: 1px solid rgba(34, 211, 238, 0.40);
+}
+
+/* volume + brightness sliders */
+.widget-volume, .widget-backlight {
+    margin: 6px 2px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(99, 102, 241, 0.18);
+    color: #c3c7e0;
+}
+.widget-volume scale trough, .widget-backlight scale trough {
+    background: rgba(255, 255, 255, 0.10);
+    border-radius: 8px;
+    min-height: 8px;
+}
+.widget-volume scale highlight, .widget-backlight scale highlight {
+    background: linear-gradient(90deg, #6366f1, #22d3ee);
+    border-radius: 8px;
+}
+.widget-volume scale slider, .widget-backlight scale slider {
+    background: #eef0ff;
+    border-radius: 50%;
+    min-width: 14px;
+    min-height: 14px;
+}
+
+.widget-mpris {
+    margin: 6px 2px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #e2e4f0;
+}

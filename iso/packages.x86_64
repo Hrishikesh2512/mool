@@ -1,4 +1,4 @@
-# Mool OS live image package set (one per line, alphabetical)
+# Mool OS live image package set (grouped, alphabetical within a group)
 # -- boot/base ------------------------------------------------------------
 amd-ucode
 base
@@ -8,10 +8,51 @@ linux-firmware
 linux-headers
 mkinitcpio
 mkinitcpio-archiso
-networkmanager
 polkit
 sudo
-# -- mool sensor toolchain (BPF object is built on first boot) -------------
+# -- networking -------------------------------------------------------------
+iwd
+networkmanager
+openssh
+wpa_supplicant
+# -- graphics drivers (Mesa + Vulkan, AMD/Intel; nouveau via mesa) ----------
+intel-media-driver
+libva-mesa-driver
+libva-utils
+mesa
+mesa-utils
+vulkan-icd-loader
+vulkan-intel
+vulkan-mesa-layers
+vulkan-radeon
+# -- audio ------------------------------------------------------------------
+alsa-firmware
+alsa-utils
+pipewire
+pipewire-pulse
+sof-firmware
+wireplumber
+# -- bluetooth + laptop hardware comfort ------------------------------------
+bluez
+bluez-utils
+brightnessctl
+power-profiles-daemon
+# -- filesystems + disk tooling ---------------------------------------------
+btrfs-progs
+dosfstools
+e2fsprogs
+exfatprogs
+gptfdisk
+mtools
+ntfs-3g
+parted
+# -- install-to-disk tooling (mool-install) ---------------------------------
+arch-install-scripts
+efibootmgr
+# -- hardware introspection -------------------------------------------------
+pciutils
+usbutils
+# -- mool sensor toolchain (BPF object is built on first boot) --------------
 bpf
 clang
 libbpf
@@ -25,25 +66,54 @@ python-pip
 sqlite
 # -- visual layer (Phase 4) -------------------------------------------------
 foot
+hypridle
 hyprland
-mako
-mesa
+hyprlock
 neovim
-noto-fonts
-ttf-jetbrains-mono-nerd
+swaync
 waybar
 wofi
 xdg-desktop-portal-hyprland
+xdg-user-dirs
 xorg-xwayland
-# -- core graphical apps ------------------------------------------------------
+# -- desktop shell tooling (Phase 2: shelf, quick-settings, GUIs) -----------
+blueman
+cliphist
+gnome-disk-utility
+network-manager-applet
+polkit-gnome
+zenity
+# -- desktop tooling --------------------------------------------------------
+grim
+slurp
+swaybg
+wl-clipboard
+# -- theming + fonts --------------------------------------------------------
+cantarell-fonts
+gnome-themes-extra
+noto-fonts
+noto-fonts-emoji
+papirus-icon-theme
+terminus-font
+ttf-dejavu
+ttf-jetbrains-mono-nerd
+# -- core graphical apps ----------------------------------------------------
 firefox
 mousepad
 pavucontrol
 thunar
-# -- audio + laptop hardware comfort ------------------------------------------
-brightnessctl
-pipewire
-pipewire-pulse
-wireplumber
-# -- conveniences -----------------------------------------------------------
+thunar-volman
+gvfs
+# -- command-line conveniences ----------------------------------------------
+bash-completion
+curl
 htop
+less
+man-db
+man-pages
+nano
+rsync
+tree
+unzip
+wget
+zip

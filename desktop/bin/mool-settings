@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""
+mool-settings -- the personalization & system hub (shelf gear button, bind
+Super+comma).
+
+A single zenity menu that gathers the everyday settings surfaces a desktop
+needs and routes each to the right tool. Nothing bespoke where a Fedora-grade
+GUI already exists -- this is a launcher with a friendly face, themed by the
+GTK Adwaita-dark settings the rest of the shell uses.
+"""
+
+import shutil
+import subprocess
+import sys
+
+# label -> handler key. Order is the menu order.
+ENTRIES = [
+    ("Wallpaper",            "wallpaper"),
+    ("Bluetooth",            "bluetooth"),
+    ("Network",              "network"),
+    ("Sound",                "sound"),
+    ("Power profile",        "power"),
+    ("Storage & disks",      "storage"),
+    ("Keyboard shortcuts",   "shortcuts"),
+    ("About Mool",           "about"),
+]
+
+POWER_PROFILES = [
+    ("Power saver",   "power-saver"),
+    ("Balanced",      "balanced"),
+    ("Performance",   "performance"),
+]
+
+
+def spawn(argv):
+    if not shutil.which(argv[0]):
+        notify(f"{argv[0]} is not installed")
+        return
+    subprocess.Popen(argv, start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def notify(msg):
+    subprocess.run(["notify-send", "--app-name=mool", "Settings", msg])
+
+
+def zenity_list(title, text, rows, columns):
+    """rows: flat list of cell strings; columns: header names."""
+    argv = ["zenity", "--list", "--title", title, "--text", text,
+            "--width", "420", "--height", "380", "--hide-header"]
+    for c in columns:
+        argv += ["--column", c]
+    argv += rows
+    out = subprocess.run(argv, capture_output=True, text=True)
+    return out.stdout.strip()
+
+
+def power_menu():
+    choice = zenity_list("Power profile", "Choose a power profile",
+                         [lbl for lbl, _ in POWER_PROFILES], ["Profile"])
+    for lbl, prof in POWER_PROFILES:
+        if lbl == choice:
+            r = subprocess.run(["powerprofilesctl", "set", prof],
+                               capture_output=True, text=True)
+            notify(f"Power profile: {lbl}" if r.returncode == 0
+                   else "power-profiles-daemon unavailable")
+            return
+
+
+def about():
+    try:
+        pretty = ""
+        for line in open("/etc/os-release", encoding="utf-8"):
+            if line.startswith("PRETTY_NAME="):
+                pretty = line.split("=", 1)[1].strip().strip('"')
+        subprocess.run(["zenity", "--info", "--title", "About Mool",
+                        "--width", "360", "--text",
+                        f"<b>{pretty or 'Mool OS'}</b>\n\n"
+                        "A semantic intent OS.\n"
+                        "Super+Space to state an intent · Super+/ for shortcuts."])
+    except OSError:
+        pass
+
+
+HANDLERS = {
+    "wallpaper":  lambda: spawn(["mool-wallpaper"]),
+    "bluetooth":  lambda: spawn(["blueman-manager"]),
+    "network":    lambda: spawn(["nm-connection-editor"]),
+    "sound":      lambda: spawn(["pavucontrol"]),
+    "power":      power_menu,
+    "storage":    lambda: spawn(["gnome-disks"]),
+    "shortcuts":  lambda: spawn(["mool-keys"]),
+    "about":      about,
+}
+
+
+def main():
+    if not shutil.which("zenity"):
+        notify("zenity is not installed")
+        return 1
+    choice = zenity_list("Mool Settings", "Settings",
+                         [lbl for lbl, _ in ENTRIES], ["Setting"])
+    if not choice:
+        return 0
+    for lbl, key in ENTRIES:
+        if lbl == choice:
+            HANDLERS[key]()
+            return 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

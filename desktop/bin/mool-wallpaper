@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""
+mool-wallpaper -- pick and apply the desktop wallpaper (from mool-settings,
+or run directly).
+
+Lists the bundled neon wallpapers in /usr/share/backgrounds/mool plus any
+images the user dropped in ~/Pictures/Wallpapers, shows them in a frosted
+wofi list, then:
+
+  * applies the choice live by restarting swaybg, and
+  * persists the path to ~/.config/mool/wallpaper, which hyprland.conf's
+    swaybg exec-once reads at every login -- so the choice survives logout
+    (and, with the Phase 3 persistent home, survives a power-off).
+"""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+BUNDLED = Path("/usr/share/backgrounds/mool")
+USER = Path.home() / "Pictures" / "Wallpapers"
+STATE = Path.home() / ".config" / "mool" / "wallpaper"
+EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+
+WOFI = ["wofi", "--dmenu", "--prompt", "wallpaper", "--lines", "10",
+        "--width", "560", "--location", "center", "--cache-file", "/dev/null",
+        "--insensitive"]
+
+
+def candidates():
+    """label -> absolute path, bundled first then user images."""
+    out = {}
+    for base in (BUNDLED, USER):
+        if not base.is_dir():
+            continue
+        for p in sorted(base.iterdir()):
+            if p.suffix.lower() in EXTS:
+                tag = "bundled" if base == BUNDLED else "mine"
+                out[f"{p.stem}  ·  {tag}"] = str(p)
+    return out
+
+
+def apply(path):
+    # one swaybg owns the background; replace it
+    subprocess.run(["pkill", "-x", "swaybg"], capture_output=True)
+    subprocess.Popen(["swaybg", "-i", path, "-m", "fill"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def persist(path):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(path + "\n", encoding="utf-8")
+
+
+def main():
+    items = candidates()
+    if not items:
+        subprocess.run(["notify-send", "--app-name=mool",
+                        "Wallpaper", "No images found"])
+        return 1
+    choice = subprocess.run(WOFI, input="\n".join(items),
+                            capture_output=True, text=True).stdout.strip()
+    if not choice or choice not in items:
+        return 0
+    path = items[choice]
+    apply(path)
+    persist(path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,9 +1,21 @@
-// Mool OS status bar -- install as ~/.config/waybar/config.jsonc
-// Center stage belongs to the semantic task, not the clock.
-// Rendered as a floating split-dock: the window is transparent and each
-// module group (left/center/right) is its own frosted-glass pill --
-// see style.css; the blur itself comes from Hyprland (layerrule = blur).
-{
+// Mool OS bars -- install as ~/.config/waybar/config.jsonc
+//
+// Two bars from one config (Waybar renders a JSON *array* of bar objects):
+//
+//   [0] the top "split-dock"  -- the semantic task front and center, plus
+//       machine vitals and the clock. This is Mool's signature surface; it
+//       keeps the meaning-first identity of the OS.
+//   [1] the bottom "shelf"     -- the Chrome-OS *idea* (not a copy): a
+//       launcher button, pinned apps, the running-window taskbar (which
+//       doubles as minimize/restore), clipboard, quick-settings, the system
+//       tray, and the power button.
+//
+// Each module group is a frosted-glass pill (style.css); the blur is
+// composited by Hyprland (layerrule = blur, waybar).
+[
+  {
+    // ----------------------------------------------------- [0] top bar
+    "name": "top",
     "layer": "top",
     "position": "top",
     "height": 36,
@@ -14,46 +26,134 @@
 
     "modules-left": ["hyprland/workspaces", "hyprland/window"],
     "modules-center": ["custom/mool"],
-    "modules-right": ["cpu", "memory", "battery", "clock", "tray"],
+    "modules-right": ["cpu", "memory", "network", "bluetooth", "pulseaudio", "battery", "clock"],
 
     "custom/mool": {
-        // mool-status asks intentd for `status` over its unix socket and
-        // parses the structured (systemctl --output=json) reply -- never
-        // table text. 2s cadence keeps elapsed-time fresh.
-        "exec": "mool-status",
-        "return-type": "json",
-        "interval": 2,
-        "format": "{}",
-        "tooltip": true,
-        // the bar is also a HUD trigger:
-        "on-click": "mool-hud",
-        // middle-click parks the current intent (scope keeps running,
-        // you just stop looking at it):
-        "on-click-middle": "hyprctl dispatch workspace previous"
+      // mool-status asks intentd for `status` over its unix socket and
+      // parses the structured (systemctl --output=json) reply -- never
+      // table text. 2s cadence keeps elapsed-time fresh.
+      "exec": "mool-status",
+      "return-type": "json",
+      "interval": 2,
+      "format": "{}",
+      "tooltip": true,
+      // the bar is also a HUD trigger:
+      "on-click": "mool-hud",
+      // middle-click parks the current intent (scope keeps running,
+      // you just stop looking at it):
+      "on-click-middle": "hyprctl dispatch workspace previous"
     },
 
     "hyprland/workspaces": {
-        // intent workspaces carry their slug as the label
-        "format": "{name}",
-        "on-click": "activate",
-        "sort-by-name": true
+      // intent workspaces carry their slug as the label
+      "format": "{name}",
+      "on-click": "activate",
+      "sort-by-name": true
     },
 
     "hyprland/window": {
-        "max-length": 48,
-        "separate-outputs": true
+      "max-length": 48,
+      "separate-outputs": true
     },
 
     "cpu":     { "format": "cpu {usage}%", "interval": 5 },
     "memory":  { "format": "mem {percentage}%", "interval": 5 },
+    "network": {
+      "format-wifi": "wifi {signalStrength}%",
+      "format-ethernet": "eth",
+      "format-disconnected": "offline",
+      "tooltip-format": "{ifname} {ipaddr}",
+      "tooltip-format-wifi": "{essid} ({signalStrength}%)\n{ipaddr}",
+      // Fedora-grade GUI on click (Phase 2 adds network-manager-applet);
+      // falls back to the TUI on middle-click.
+      "on-click": "nm-connection-editor",
+      "on-click-middle": "foot -e nmtui"
+    },
+    "bluetooth": {
+      "format": "bt",
+      "format-disabled": "",
+      "format-connected": "bt {num_connections}",
+      "tooltip-format": "{controller_alias}\n{num_connections} connected",
+      // Fedora-grade GUI on click (Phase 2 adds blueman); TUI on middle.
+      "on-click": "blueman-manager",
+      "on-click-middle": "foot -e bluetoothctl"
+    },
+    "pulseaudio": {
+      "format": "vol {volume}%",
+      "format-muted": "muted",
+      "format-bluetooth": "bt {volume}%",
+      "on-click": "pavucontrol",
+      "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+      "scroll-step": 5
+    },
     "battery": {
-        "format": "bat {capacity}%",
-        "format-charging": "chr {capacity}%",
-        "states": { "warning": 25, "critical": 10 }
+      "format": "bat {capacity}%",
+      "format-charging": "chr {capacity}%",
+      "states": { "warning": 25, "critical": 10 }
     },
     "clock": {
-        "format": "{:%a %d %b  %H:%M}",
-        "tooltip-format": "<tt>{calendar}</tt>"
+      "format": "{:%a %d %b  %H:%M}",
+      "tooltip-format": "<tt>{calendar}</tt>"
+    }
+  },
+
+  {
+    // -------------------------------------------------- [1] bottom shelf
+    "name": "shelf",
+    "layer": "top",
+    "position": "bottom",
+    "height": 48,
+    "spacing": 0,
+    "margin-bottom": 10,
+    "margin-left": 16,
+    "margin-right": 16,
+
+    "modules-left": ["custom/launcher", "custom/files", "custom/browser", "custom/term", "custom/settings"],
+    "modules-center": ["wlr/taskbar"],
+    "modules-right": ["custom/clipboard", "custom/quicksettings", "tray", "custom/power"],
+
+    // ---- launcher button: the app grid + web search -------------------
+    "custom/launcher": {
+      "format": "󰣇",
+      "tooltip": false,
+      "on-click": "mool-launch"
     },
-    "tray": { "spacing": 8 }
-}
+
+    // ---- pinned apps (the dock's permanent residents) -----------------
+    "custom/files":    { "format": "󰉋", "tooltip": false, "on-click": "thunar" },
+    "custom/browser":  { "format": "󰈹", "tooltip": false, "on-click": "firefox" },
+    "custom/term":     { "format": "󰆍", "tooltip": false, "on-click": "foot" },
+    "custom/settings": { "format": "󰒓", "tooltip": false, "on-click": "mool-settings" },
+
+    // ---- running windows: click to focus/restore, middle-click closes -
+    "wlr/taskbar": {
+      "format": "{icon}",
+      "icon-size": 22,
+      "icon-theme": "Papirus-Dark",
+      "tooltip-format": "{title}",
+      "on-click": "activate",
+      "on-click-middle": "close",
+      "ignore-list": ["wofi"]
+    },
+
+    // ---- right cluster: clipboard, quick settings, tray, power --------
+    "custom/clipboard": {
+      "format": "󰅍",
+      "tooltip": false,
+      // Phase 2 wires cliphist; until then this is a no-op click.
+      "on-click": "cliphist list | wofi --dmenu | cliphist decode | wl-copy"
+    },
+    "custom/quicksettings": {
+      "format": "󰕾",
+      "tooltip": false,
+      // Phase 2 adds swaync; toggles the control center.
+      "on-click": "swaync-client -t -sw"
+    },
+    "tray": { "spacing": 8, "icon-size": 18 },
+    "custom/power": {
+      "format": "󰐥",
+      "tooltip": false,
+      "on-click": "mool-power"
+    }
+  }
+]

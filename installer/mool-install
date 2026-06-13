@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+#
+# mool-install -- guided installer: copy the running Mool live system onto a
+# real disk so it persists permanently, with a real password instead of the
+# live image's passwordless autologin.
+#
+# Reached from the power menu ("Install Mool to disk…") or run directly with
+# sudo. UEFI only (matches the live image). This ERASES the chosen disk.
+#
+# Approach: rsync the live root onto a fresh GPT (ESP + ext4 root), regenerate
+# a normal initramfs (the live one uses archiso hooks and will not boot from
+# disk), install GRUB for UEFI, then in the chroot set a password, fix the
+# hostname/locale, drop the live-only hacks (passwordless autologin + the
+# password-clearing unlock unit) and leave the rest of Mool's services enabled.
+set -euo pipefail
+
+die()  { echo -e "\e[31mmool-install: $*\e[0m" >&2; exit 1; }
+say()  { echo -e "\n\e[36m>> $*\e[0m"; }
+ask()  { local p="$1" v; read -rp "$p" v; echo "$v"; }
+
+[[ $EUID -eq 0 ]]            || die "run as root (sudo mool-install)"
+[[ -d /sys/firmware/efi ]]  || die "this installer is UEFI-only; boot the ISO in UEFI mode"
+for tool in sgdisk mkfs.fat mkfs.ext4 rsync genfstab arch-chroot grub-install; do
+    command -v "$tool" >/dev/null || die "missing required tool: $tool"
+done
+
+# ---- 1. pick the target disk ------------------------------------------------
+say "Available disks"
+lsblk -dno NAME,SIZE,MODEL,TYPE | awk '$4=="disk"{printf "  /dev/%s  %s  %s\n",$1,$2,$3}'
+echo
+DISK="$(ask 'Target disk to ERASE (e.g. /dev/vda, /dev/sda, /dev/nvme0n1): ')"
+[[ -b $DISK ]] || die "not a block device: $DISK"
+
+# nvme/mmc need a 'p' between disk and partition number; sd/vd do not.
+if [[ $DISK =~ [0-9]$ ]]; then P="${DISK}p"; else P="${DISK}"; fi
+ESP="${P}1"; ROOT="${P}2"
+
+echo
+echo -e "\e[33mThis will DESTROY everything on $DISK:\e[0m"
+lsblk -no NAME,SIZE,FSTYPE,MOUNTPOINTS "$DISK" || true
+[[ "$(ask 'Type ERASE to confirm: ')" == "ERASE" ]] || die "aborted"
+
+HOSTNAME="$(ask 'Hostname [mool]: ')"; HOSTNAME="${HOSTNAME:-mool}"
+while :; do
+    read -rsp 'Password for user "mool": ' PW1; echo
+    read -rsp 'Repeat password: ' PW2; echo
+    [[ -n $PW1 && $PW1 == "$PW2" ]] && break
+    echo "passwords empty or did not match; try again"
+done
+
+# ---- 2. partition + format --------------------------------------------------
+say "Partitioning $DISK (GPT: 512M ESP + ext4 root)"
+umount -R /mnt 2>/dev/null || true
+swapoff -a 2>/dev/null || true
+wipefs -a "$DISK"
+sgdisk -Z "$DISK"
+sgdisk -n1:0:+512M -t1:ef00 -c1:"EFI System" \
+       -n2:0:0     -t2:8300 -c2:"Mool root" "$DISK"
+partprobe "$DISK" 2>/dev/null || true; sleep 1
+
+mkfs.fat -F32 -n MOOL_ESP "$ESP"
+mkfs.ext4 -F -L mool-root "$ROOT"
+
+mount "$ROOT" /mnt
+mkdir -p /mnt/boot
+mount "$ESP" /mnt/boot
+
+# ---- 3. copy the live system ------------------------------------------------
+say "Copying the live system to $ROOT (this is the long step)"
+rsync -aAXH --numeric-ids --info=progress2 / /mnt/ \
+    --exclude='/dev/*'  --exclude='/proc/*' --exclude='/sys/*' \
+    --exclude='/run/*'  --exclude='/tmp/*'  --exclude='/mnt/*' \
+    --exclude='/media/*' --exclude='/lost+found' \
+    --exclude='/var/lib/mool/hf-cache/locks'
+
+# genfstab fresh (the live /etc/fstab is empty/archiso-specific)
+say "Generating /etc/fstab"
+genfstab -U /mnt > /mnt/etc/fstab
+
+# ---- 4. configure inside the chroot -----------------------------------------
+say "Configuring the installed system"
+arch-chroot /mnt /bin/bash -euo pipefail <<CHROOT
+echo "$HOSTNAME" > /etc/hostname
+
+# locale: make sure en_US.UTF-8 exists and is generated
+sed -i 's/^#\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen || true
+grep -q '^en_US.UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen
+locale-gen
+[ -f /etc/locale.conf ] || echo 'LANG=en_US.UTF-8' > /etc/locale.conf
+
+# a normal initramfs -- the live image's archiso hooks cannot boot a disk
+rm -f /etc/mkinitcpio.conf.d/archiso.conf
+cat > /etc/mkinitcpio.conf.d/mool.conf <<'MK'
+HOOKS=(base udev autodetect microcode modconf kms keyboard keymap consolefont block filesystems fsck)
+MK
+mkinitcpio -P
+
+# bootloader: GRUB for UEFI, carrying the lsm=...,bpf line moold needs
+sed -i 's|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 rd.udev.log_level=3 nowatchdog"|' /etc/default/grub
+sed -i 's|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX="lsm=landlock,lockdown,yama,integrity,bpf"|' /etc/default/grub
+sed -i 's|^GRUB_TIMEOUT=.*|GRUB_TIMEOUT=1|' /etc/default/grub
+grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=Mool --recheck
+grub-mkconfig -o /boot/grub/grub.cfg
+
+# real account: set the password and unlock it (live image had it locked)
+echo "mool:$PW1" | chpasswd
+usermod -aG wheel mool 2>/dev/null || true
+passwd -l root 2>/dev/null || true
+
+# drop the live-only hacks
+systemctl disable mool-live-unlock.service 2>/dev/null || true
+rm -f /etc/systemd/system/mool-live-unlock.service \
+      /etc/systemd/system/multi-user.target.wants/mool-live-unlock.service \
+      /etc/systemd/system/getty@tty1.service.d/autologin.conf
+
+# make sure the everyday services are on for the installed system
+systemctl enable NetworkManager.service bluetooth.service \
+    power-profiles-daemon.service systemd-timesyncd.service moold.service 2>/dev/null || true
+CHROOT
+
+# ---- 5. done ----------------------------------------------------------------
+sync
+umount -R /mnt 2>/dev/null || true
+say "Mool is installed on $DISK."
+echo "Remove the install media and reboot. Log in as 'mool' with the password you set."

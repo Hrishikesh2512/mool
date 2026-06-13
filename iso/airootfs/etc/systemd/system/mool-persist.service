@@ -1,0 +1,17 @@
+# Mool live-session persistence. If a MOOLDATA-labelled partition exists, this
+# seeds it (first use) and bind-mounts it over /home/mool and /var/lib/mool so
+# files, settings and intent history survive a power-off. It must finish before
+# any login session reads those paths, hence Before=systemd-user-sessions /
+# getty@tty1. No MOOLDATA partition -> it is a quick no-op (ephemeral session).
+[Unit]
+Description=Mount Mool persistent storage (MOOLDATA) over home and state
+After=local-fs.target
+Before=systemd-user-sessions.service getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/mool-persist mount
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""
+mool-keys -- the keyboard-shortcut cheatsheet (bind Super+slash).
+
+Shows the Mool shortcut map in a frosted wofi panel. It is purely a reference
+overlay: every row is a "Super + X    does Y" line; picking one just closes.
+The list is curated (and kept in step with hyprland.conf) rather than scraped
+from `hyprctl binds`, so it stays human-readable and grouped.
+"""
+
+import subprocess
+import sys
+
+SHEET = [
+    "──  Apps & search  ──────────────────────────",
+    "Super + A          App launcher (apps + web search)",
+    "Super + Space      Intent HUD (start/resume/…)",
+    "Super + Return     Terminal",
+    "Super + E          Files",
+    "Super + B          Browser",
+    "Super + V          Clipboard history",
+    "Super + Comma      Settings",
+    "──  Windows  ────────────────────────────────",
+    "Super + Q          Close window",
+    "Super + M / Up     Maximize (toggle)",
+    "Super + H          Minimize (to shelf)",
+    "Super + Shift + H  Show minimized",
+    "Super + F          Fullscreen",
+    "Super + LMB/RMB    Move / resize (drag)",
+    "──  Workspaces  ─────────────────────────────",
+    "Super + Tab        Previous workspace",
+    "Super + ] / [      Next / previous",
+    "Super + Shift+]/[  Move window next / previous",
+    "──  System  ─────────────────────────────────",
+    "Super + N          Quick settings & notifications",
+    "Super + L          Lock screen",
+    "Super + Escape     Power menu",
+    "Print              Region screenshot → clipboard",
+    "Shift + Print      Full screenshot → Pictures",
+    "Vol/Bright keys    On-screen volume & brightness",
+    "Super + /          This cheatsheet",
+]
+
+WOFI = ["wofi", "--dmenu", "--prompt", "shortcuts", "--lines", "16",
+        "--width", "560", "--location", "center", "--cache-file", "/dev/null",
+        "--insensitive"]
+
+
+def main():
+    subprocess.run(WOFI, input="\n".join(SHEET),
+                   capture_output=True, text=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

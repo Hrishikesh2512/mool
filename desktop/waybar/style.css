@@ -1,9 +1,11 @@
-/* Mool OS bar -- install as ~/.config/waybar/style.css
+/* Mool OS bars -- install as ~/.config/waybar/style.css
  *
- * Floating split-dock: window#waybar is fully transparent; each module
- * group is a self-contained frosted pill. The glass tint lives here;
- * the actual blur is composited by Hyprland (layerrule = blur, waybar --
- * GTK css has no backdrop-filter, the compositor is the blur engine).
+ * Neon glass: a dark frosted base (graphite #0e0e16) pushed gamier with an
+ * indigo -> cyan accent (#6366f1 -> #22d3ee) and soft glow on the live
+ * surfaces. Two bars share this sheet; they are told apart by the per-bar
+ * name (window#waybar.top / window#waybar.shelf). The window itself is
+ * transparent -- each module group is its own frosted pill; the real blur
+ * is composited by Hyprland (layerrule = blur, waybar).
  */
 
 * {
@@ -17,17 +19,18 @@ window#waybar {
     color: #e2e4f0;
 }
 
-/* ------------------------------------------------- the three glass pills */
+/* --------------------------------------------- the frosted glass pills */
 .modules-left,
 .modules-center,
 .modules-right {
-    background: rgba(15, 15, 22, 0.60);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background: rgba(14, 14, 22, 0.62);
+    border: 1px solid rgba(99, 102, 241, 0.18);
     border-radius: 16px;
     padding: 0 6px;
+    margin: 0 4px;
 }
 
-/* ------------------------------------------------------- left: intents */
+/* ---------------------------------------- top bar: left -> intents */
 #workspaces button {
     padding: 0 10px;
     margin: 4px 2px;
@@ -52,7 +55,7 @@ window#waybar {
     color: #8b91b3;
 }
 
-/* ------------------------------- center: the semantic task (mool-status) */
+/* -------------------- top bar: center -> the semantic task (mool-status) */
 #custom-mool {
     padding: 0 18px;
     margin: 4px 4px;
@@ -65,20 +68,72 @@ window#waybar {
     border: 1px solid rgba(99, 102, 241, 0.55);
     font-weight: bold;
 }
-#custom-mool.idle {
-    color: #6b7194;
-}
-#custom-mool.offline {
-    color: #f7768e;
-}
+#custom-mool.idle    { color: #6b7194; }
+#custom-mool.offline { color: #f7768e; }
 
-/* ------------------------------------------------------ right: vitals */
-#cpu, #memory, #battery, #clock, #tray {
+/* ------------------------------------------------ top bar: right -> vitals */
+#cpu, #memory, #network, #bluetooth, #pulseaudio, #battery, #clock {
     padding: 0 10px;
     color: #a9b1d6;
 }
-#clock {
-    color: #c7d2fe;
+#network.disconnected { color: #f7768e; }
+#pulseaudio.muted     { color: #6b7194; }
+#bluetooth.connected  { color: #22d3ee; }
+#clock                { color: #c7d2fe; }
+#battery.warning      { color: #e0af68; }
+#battery.critical     { color: #f7768e; }
+
+/* ====================================================================== */
+/* the bottom shelf                                                        */
+/* ====================================================================== */
+window#waybar.shelf * { font-size: 18px; }
+
+/* shelf icon buttons: launcher, pinned apps, clipboard, qs, power */
+#custom-launcher,
+#custom-files, #custom-browser, #custom-term, #custom-settings,
+#custom-clipboard, #custom-quicksettings, #custom-power {
+    padding: 0 12px;
+    margin: 4px 2px;
+    color: #c3c7e0;
+    border-radius: 12px;
+    border: 1px solid transparent;
 }
-#battery.warning  { color: #e0af68; }
-#battery.critical { color: #f7768e; }
+#custom-launcher {
+    color: #c7d2fe;
+    background: rgba(99, 102, 241, 0.22);
+    border: 1px solid rgba(99, 102, 241, 0.45);
+    margin-right: 6px;
+}
+#custom-launcher:hover,
+#custom-files:hover, #custom-browser:hover, #custom-term:hover,
+#custom-settings:hover, #custom-clipboard:hover,
+#custom-quicksettings:hover {
+    color: #eef0ff;
+    background: rgba(34, 211, 238, 0.16);
+    border: 1px solid rgba(34, 211, 238, 0.40);
+}
+#custom-power { color: #f7768e; }
+#custom-power:hover {
+    color: #ffd7df;
+    background: rgba(247, 118, 142, 0.18);
+    border: 1px solid rgba(247, 118, 142, 0.45);
+}
+
+/* shelf center: the running-window taskbar */
+#taskbar button {
+    padding: 0 8px;
+    margin: 4px 2px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    background: transparent;
+}
+#taskbar button.active {
+    background: rgba(99, 102, 241, 0.22);
+    border: 1px solid rgba(99, 102, 241, 0.45);
+}
+#taskbar button:hover {
+    background: rgba(34, 211, 238, 0.14);
+    border: 1px solid rgba(34, 211, 238, 0.35);
+}
+
+window#waybar.shelf #tray { padding: 0 6px; }

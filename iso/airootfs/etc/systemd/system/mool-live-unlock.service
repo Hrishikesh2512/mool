@@ -1,0 +1,17 @@
+# Mool OS live image only. The live `mool` user is created passwordless and
+# locked (`!*`), which is fine for getty autologin but means hyprlock/PAM can
+# never authenticate -- so an idle auto-lock (or Super+L) would trap the user.
+# Clearing the password makes it empty; PAM's `nullok` then unlocks the screen
+# on a bare Enter. An installed system sets a real password and removes this.
+[Unit]
+Description=Clear the live user's password so the lock screen unlocks with Enter
+After=systemd-sysusers.service
+Before=systemd-user-sessions.service getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/passwd -d mool
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

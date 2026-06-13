@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+#
+# mool-persist -- persistent storage for the Mool *live* session.
+#
+# The live image runs from a RAM overlay, so by default nothing survives a
+# power-off. archiso has no first-class full-rootfs persistence, so instead we
+# persist the things that matter -- the user's home and Mool's state dir -- on
+# a labelled partition. Plug in (or carve out) one partition, label it MOOLDATA
+# once, and from then on the live USB remembers your files, settings (wallpaper,
+# pinned apps) and intent history across reboots. No MOOLDATA -> ephemeral, the
+# original behaviour.
+#
+#   sudo mool-persist init /dev/sdX3   # ERASE a partition and make it MOOLDATA
+#   sudo mool-persist mount            # seed + bind-mount it (run by the unit)
+#   mool-persist status                # what is being persisted right now
+#
+# `mount` is invoked automatically at boot by mool-persist.service, before the
+# login session, so the binds are already in place when Hyprland starts.
+set -euo pipefail
+
+LABEL="MOOLDATA"
+MNT="/run/mool-persist"
+
+# Trees we persist:  <live path>            <store subdir>     <chown or ->
+TREES=(
+    "/home/mool                              home               1000:1000"
+    "/var/lib/mool                           state              -"
+)
+
+die()  { echo "mool-persist: $*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+device() { blkid -L "$LABEL" 2>/dev/null || true; }
+
+cmd_init() {
+    local target="${1:-}"
+    [[ -n $target ]] || die "usage: mool-persist init /dev/sdXN"
+    [[ -b $target ]] || die "not a block device: $target"
+    [[ $EUID -eq 0 ]] || die "init must run as root (try: sudo mool-persist init $target)"
+
+    echo "About to ERASE $target and label it $LABEL."
+    lsblk -no NAME,SIZE,TYPE,MOUNTPOINTS "$target" 2>/dev/null || true
+    read -rp "Type YES to continue: " ans
+    [[ $ans == YES ]] || die "aborted"
+
+    # unmount anything currently using it, then format
+    umount "$target" 2>/dev/null || true
+    mkfs.ext4 -F -L "$LABEL" "$target"
+    echo "Done. Reboot (or run 'sudo mool-persist mount') to start persisting."
+}
+
+# seed a store subdir from the live tree on first use, then bind it back
+persist_tree() {
+    local live="$1" sub="$2" own="$3"
+    local store="$MNT/$sub"
+    if [[ ! -d $store ]]; then
+        mkdir -p "$store"
+        if [[ -d $live ]]; then
+            rsync -aAX --numeric-ids "$live/." "$store/" 2>/dev/null || \
+                cp -a "$live/." "$store/" 2>/dev/null || true
+        fi
+        [[ $own != "-" ]] && chown "$own" "$store"
+    fi
+    mkdir -p "$live"
+    mountpoint -q "$live" || mount --bind "$store" "$live"
+}
+
+cmd_mount() {
+    [[ $EUID -eq 0 ]] || die "mount must run as root"
+    local dev; dev="$(device)"
+    if [[ -z $dev ]]; then
+        echo "mool-persist: no $LABEL partition found -- ephemeral session"
+        return 0
+    fi
+    mkdir -p "$MNT"
+    mountpoint -q "$MNT" || mount "$dev" "$MNT"
+    local row live sub own
+    for row in "${TREES[@]}"; do
+        read -r live sub own <<<"$row"
+        persist_tree "$live" "$sub" "$own"
+    done
+    echo "mool-persist: persisting on $dev"
+}
+
+cmd_status() {
+    local dev; dev="$(device)"
+    if [[ -z $dev ]]; then
+        echo "ephemeral: no $LABEL partition"
+        return 0
+    fi
+    echo "MOOLDATA: $dev"
+    local row live sub own
+    for row in "${TREES[@]}"; do
+        read -r live sub own <<<"$row"
+        if mountpoint -q "$live"; then
+            echo "  persisted: $live"
+        else
+            echo "  NOT mounted: $live"
+        fi
+    done
+}
+
+main() {
+    have rsync || true
+    case "${1:-}" in
+        init)   shift; cmd_init "$@";;
+        mount)  cmd_mount;;
+        status) cmd_status;;
+        *) cat >&2 <<EOF
+mool-persist -- persistent storage for the Mool live session
+
+  sudo mool-persist init /dev/sdXN   erase a partition and label it $LABEL
+  sudo mool-persist mount            seed + bind-mount it (run at boot)
+  mool-persist status                show what is being persisted
+EOF
+           exit 2;;
+    esac
+}
+
+main "$@"

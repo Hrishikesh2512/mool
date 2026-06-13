@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Mool OS hero wallpaper "aurora" — the new neon-glass default. Source SVG;
+  build.sh rasterizes every wallpaper SVG to /usr/share/backgrounds/mool/.
+  Deep graphite field, an indigo->cyan aurora sweep, a faint perspective
+  grid (the "game GUI" motif) and a quiet luminous horizon. Tuned to still
+  read well under software rendering in a VM.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
+  <defs>
+    <linearGradient id="field" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0"    stop-color="#090910"/>
+      <stop offset="0.5"  stop-color="#0e0e16"/>
+      <stop offset="1"    stop-color="#161232"/>
+    </linearGradient>
+    <radialGradient id="aurora" cx="0.5" cy="0.18" r="0.9">
+      <stop offset="0"    stop-color="#6366f1" stop-opacity="0.50"/>
+      <stop offset="0.35" stop-color="#4f46e5" stop-opacity="0.22"/>
+      <stop offset="1"    stop-color="#4f46e5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cyan" cx="0.82" cy="0.7" r="0.6">
+      <stop offset="0"   stop-color="#22d3ee" stop-opacity="0.30"/>
+      <stop offset="1"   stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="violet" cx="0.12" cy="0.85" r="0.6">
+      <stop offset="0"   stop-color="#7c3aed" stop-opacity="0.30"/>
+      <stop offset="1"   stop-color="#7c3aed" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="horizon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0"   stop-color="#22d3ee" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#a5b4fc" stop-opacity="0.55"/>
+      <stop offset="1"   stop-color="#22d3ee" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="2.4"/>
+    </filter>
+  </defs>
+
+  <rect width="3840" height="2160" fill="url(#field)"/>
+  <rect width="3840" height="2160" fill="url(#aurora)"/>
+  <rect width="3840" height="2160" fill="url(#cyan)"/>
+  <rect width="3840" height="2160" fill="url(#violet)"/>
+
+  <!-- perspective grid: horizontal scan-lines fanning toward a low horizon -->
+  <g stroke="#6366f1" stroke-width="1.4" opacity="0.10">
+    <line x1="0" y1="1500" x2="3840" y2="1500"/>
+    <line x1="0" y1="1560" x2="3840" y2="1560"/>
+    <line x1="0" y1="1632" x2="3840" y2="1632"/>
+    <line x1="0" y1="1720" x2="3840" y2="1720"/>
+    <line x1="0" y1="1828" x2="3840" y2="1828"/>
+    <line x1="0" y1="1960" x2="3840" y2="1960"/>
+    <line x1="0" y1="2116" x2="3840" y2="2116"/>
+  </g>
+  <!-- converging verticals toward a vanishing point at (1920,1500) -->
+  <g stroke="#22d3ee" stroke-width="1.2" opacity="0.08">
+    <line x1="1920" y1="1500" x2="-400" y2="2160"/>
+    <line x1="1920" y1="1500" x2="380"  y2="2160"/>
+    <line x1="1920" y1="1500" x2="1160" y2="2160"/>
+    <line x1="1920" y1="1500" x2="1920" y2="2160"/>
+    <line x1="1920" y1="1500" x2="2680" y2="2160"/>
+    <line x1="1920" y1="1500" x2="3460" y2="2160"/>
+    <line x1="1920" y1="1500" x2="4240" y2="2160"/>
+  </g>
+
+  <!-- luminous horizon line -->
+  <rect x="0" y="1498" width="3840" height="4" fill="url(#horizon)" filter="url(#soft)"/>
+
+  <!-- a few drifting nodes -->
+  <circle cx="3120" cy="430" r="7" fill="#c7d2fe" opacity="0.9"/>
+  <circle cx="2360" cy="700" r="5" fill="#67e8f9" opacity="0.8"/>
+  <circle cx="760"  cy="520" r="4" fill="#a5b4fc" opacity="0.7"/>
+
+  <!-- faint wordmark, lower-left -->
+  <text x="280" y="1380" font-family="Cantarell, 'JetBrainsMono Nerd Font', sans-serif"
+        font-size="120" font-weight="600" fill="#e2e4f0" opacity="0.10"
+        letter-spacing="8">mool</text>
+</svg>

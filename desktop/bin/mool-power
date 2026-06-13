@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""
+mool-power -- the session/power menu (shelf power button, bind Super+Escape).
+
+A small frosted wofi list of the actions every desktop's power button offers,
+plus a live-only "Install Mool" entry that launches the guided installer when
+we are running from the read-only live image. Each action maps to a plain
+loginctl / systemctl / hyprctl call -- no extra daemon.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# Running from the archiso squashfs? The cow overlay leaves /run/archiso
+# populated; its absence means we booted an installed disk.
+LIVE = Path("/run/archiso").exists()
+
+ACTIONS = [
+    ("  Lock",       ["hyprlock"]),
+    ("  Logout",     ["hyprctl", "dispatch", "exit"]),
+    ("  Suspend",    ["systemctl", "suspend"]),
+    ("  Restart",    ["systemctl", "reboot"]),
+    ("  Shut down",  ["systemctl", "poweroff"]),
+]
+INSTALL = ("  Install Mool to disk…", ["mool-install"])
+
+WOFI = ["wofi", "--dmenu", "--prompt", "power", "--lines", "6",
+        "--width", "320", "--location", "center", "--cache-file", "/dev/null"]
+
+
+def main():
+    menu = list(ACTIONS)
+    if LIVE and shutil.which("mool-install"):
+        menu.append(INSTALL)
+
+    labels = [label for label, _ in menu]
+    choice = subprocess.run(WOFI, input="\n".join(labels),
+                            capture_output=True, text=True).stdout.strip()
+    if not choice:
+        return 0
+
+    for label, argv in menu:
+        if label == choice:
+            # The installer is interactive -> give it a terminal.
+            if argv == INSTALL[1]:
+                argv = ["foot", "-e", "sudo", *argv]
+            subprocess.Popen(argv, start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
