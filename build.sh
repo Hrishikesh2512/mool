@@ -38,6 +38,16 @@ mkdir -p "$WORK"
 cp -r "$REPO/iso" "$WORK/profile"
 AIR="$WORK/profile/airootfs"
 
+# Bake a working mirrorlist into the image. pacman-mirrorlist ships every
+# server commented out, so without this the live (and freshly installed)
+# system has "no servers configured for repository" and every pacman /
+# mool-stacks / mool-pkgs / mool update fails. The build container just ran
+# pacman -Syu, so its mirrorlist is known-good -- copy that. mool-install
+# still enables reflector.timer to re-rank by speed on the installed box.
+install -Dm644 /etc/pacman.d/mirrorlist "$AIR/etc/pacman.d/mirrorlist"
+grep -q '^Server' "$AIR/etc/pacman.d/mirrorlist" \
+    || die "build host has no active pacman mirrors to bake into the ISO"
+
 install -Dm644 "$REPO/intentd/intentd.py" "$AIR/usr/lib/mool/intentd/intentd.py"
 mkdir -p "$AIR/usr/lib/mool/moold"
 cp "$REPO"/moold/mool_enricher.py "$REPO"/moold/mool_sensor.bpf.c \

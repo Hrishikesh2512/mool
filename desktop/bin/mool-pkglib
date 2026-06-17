@@ -27,9 +27,13 @@ ensure_paru() {
 }
 
 # Install repo packages (idempotent; baked stacks are a near-instant no-op).
+# Uses -Syu, not -S: on a rolling release the sync databases must be refreshed
+# first (a fresh image has none -- "database file for 'core' does not exist"),
+# and pulling a package against a stale db is the classic partial-upgrade trap.
+# --needed keeps already-baked stacks a near-instant no-op.
 pac_install() {
     [[ $# -ge 1 ]] || return 0
-    sudo pacman -S --needed --noconfirm "$@"
+    sudo pacman -Syu --needed --noconfirm "$@"
 }
 
 # Install AUR packages, bootstrapping paru if necessary.
