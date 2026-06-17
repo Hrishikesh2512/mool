@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""
+mool-showdesktop -- the macOS "Show Desktop" (four-finger spread) toggle.
+
+Hyprland has no native minimize-all, and an empty special workspace just
+overlays the current one without hiding it. So this stashes every window on
+the active workspace into a dedicated special workspace (clearing the screen
+to the wallpaper), and on the next call pulls them all back. Idempotent: the
+presence of stashed windows is the toggle state, so it survives across
+gesture repeats without a separate state file.
+"""
+
+import json
+import subprocess
+import sys
+
+STASH = "special:mool-desktop"
+
+
+def hctl(*args):
+    return subprocess.run(["hyprctl", *args], capture_output=True, text=True)
+
+
+def hctl_json(kind):
+    return json.loads(hctl("-j", kind).stdout or "[]")
+
+
+def move(address, workspace):
+    hctl("dispatch", "movetoworkspacesilent", f"{workspace},address:{address}")
+
+
+def main():
+    clients = hctl_json("clients")
+    stashed = [c for c in clients if c["workspace"]["name"] == STASH]
+
+    if stashed:
+        # Restore: bring the hidden windows back to whatever workspace is now
+        # in front (normally the one they came from -- it's the active one).
+        target = hctl_json("activeworkspace")["id"]
+        for c in stashed:
+            move(c["address"], target)
+    else:
+        active = hctl_json("activeworkspace")["id"]
+        onscreen = [c for c in clients if c["workspace"]["id"] == active]
+        if not onscreen:
+            return 0  # already a bare desktop; nothing to do
+        for c in onscreen:
+            move(c["address"], STASH)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""
+mool-git-setup -- the first-boot "connect your GitHub" wizard.
+
+Git is preconfigured on Mool, but the per-person bits -- your name/email, an SSH
+key, a logged-in GitHub account -- still have to happen once, and for most people
+that's a stack-overflow expedition (ssh-keygen flags, where the public key
+lives, pasting it into GitHub settings). This collapses it into one flow:
+
+    1. name + email            -> git config --global
+    2. an ed25519 SSH key       -> generated if absent, shown to copy
+    3. GitHub login             -> `gh auth login` (uploads the key, wires git)
+
+Shown once (chained from mool-devsetup on first boot, stamp-gated); re-runnable
+from Settings → "GitHub & Git" or `mool git-setup --force`.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+STATE = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+STAMP = STATE / "mool" / "gitsetup-done"
+SSH_KEY = Path.home() / ".ssh" / "id_ed25519"
+
+
+def mark_done():
+    try:
+        STAMP.parent.mkdir(parents=True, exist_ok=True)
+        STAMP.write_text("shown\n")
+    except OSError:
+        pass
+
+
+def gitcfg_get(key):
+    try:
+        return subprocess.run(["git", "config", "--global", "--get", key],
+                              capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return ""
+
+
+def gitcfg_set(key, value):
+    subprocess.run(["git", "config", "--global", key, value])
+
+
+def zenity(args):
+    return subprocess.run(["zenity", *args], capture_output=True, text=True)
+
+
+def configure_identity():
+    """Page 1: name + email -> git --global, plus sane defaults."""
+    name = gitcfg_get("user.name")
+    email = gitcfg_get("user.email")
+    res = zenity(["--forms", "--title", "Mool — Git setup", "--width", "420",
+                  "--text", "Your Git identity (used on every commit):",
+                  "--add-entry", "Full name", "--add-entry", "Email"])
+    if res.returncode != 0:
+        return False
+    parts = res.stdout.strip("\n").split("|")
+    name = parts[0] or name
+    email = parts[1] if len(parts) > 1 and parts[1] else email
+    if name:
+        gitcfg_set("user.name", name)
+    if email:
+        gitcfg_set("user.email", email)
+    # one-time sane defaults for a modern Git
+    gitcfg_set("init.defaultBranch", "main")
+    gitcfg_set("pull.rebase", "false")
+    return True
+
+
+def ensure_ssh_key():
+    """Page 2: make an ed25519 key if there isn't one, then show the pubkey."""
+    if not SSH_KEY.exists():
+        SSH_KEY.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        email = gitcfg_get("user.email") or "mool"
+        subprocess.run(["ssh-keygen", "-t", "ed25519", "-C", email,
+                        "-f", str(SSH_KEY), "-N", ""], check=False)
+    pub = SSH_KEY.with_suffix(".pub")
+    try:
+        keytext = pub.read_text()
+    except OSError:
+        return
+    zenity(["--text-info", "--title", "Mool — your SSH public key",
+            "--width", "640", "--height", "240", "--filename", str(pub)])
+    # keep a copy on the clipboard if wl-copy is around
+    if shutil.which("wl-copy"):
+        subprocess.run(["wl-copy"], input=keytext, text=True)
+
+
+def github_login():
+    """Page 3: offer `gh auth login` (uploads the SSH key, wires git creds)."""
+    if not shutil.which("gh"):
+        return
+    res = zenity(["--question", "--title", "Mool — GitHub", "--width", "420",
+                  "--ok-label", "Connect GitHub", "--cancel-label", "Skip",
+                  "--text", "Connect your GitHub account now?\n\n"
+                            "This opens a login in the terminal and can upload "
+                            "the SSH key you just created."])
+    if res.returncode != 0:
+        return
+    # Interactive device-code flow needs a real terminal.
+    inner = ("gh auth login --git-protocol ssh --web "
+             "&& gh auth setup-git; echo; read -rp 'Done. Press Enter to close. '")
+    subprocess.run(["foot", "-e", "bash", "-lc", inner])
+
+
+def main():
+    force = "--force" in sys.argv[1:]
+    if STAMP.exists() and not force:
+        return 0
+    if not shutil.which("zenity") or not shutil.which("git"):
+        mark_done()
+        return 0
+
+    if configure_identity():
+        ensure_ssh_key()
+        github_login()
+    mark_done()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

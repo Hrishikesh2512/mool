@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#
+# mool-updates -- waybar custom module: how many package updates are pending.
+#
+# Arch is a rolling release with no built-in "updates available" signal, so the
+# top bar grows one: checkupdates (pacman-contrib) counts upgradable packages
+# against a private temp DB (it never touches the real pacman state), and the
+# indicator clicks through to mool-update. Stays blank when up to date so the
+# bar keeps its calm, meaning-first look.
+set -u
+
+if ! command -v checkupdates >/dev/null 2>&1; then
+    echo '{"text":"","tooltip":"checkupdates unavailable"}'
+    exit 0
+fi
+
+# checkupdates exits non-zero with no output when nothing is pending.
+n="$(checkupdates 2>/dev/null | wc -l)"
+
+if [[ "${n:-0}" -gt 0 ]]; then
+    printf '{"text":"upd %s","tooltip":"%s update(s) available — click to install","class":"has-updates"}\n' "$n" "$n"
+else
+    printf '{"text":"","tooltip":"System up to date","class":"up-to-date"}\n'
+fi

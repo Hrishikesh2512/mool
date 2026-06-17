@@ -72,10 +72,14 @@ window#waybar {
 #custom-mool.offline { color: #f7768e; }
 
 /* ------------------------------------------------ top bar: right -> vitals */
-#cpu, #memory, #network, #bluetooth, #pulseaudio, #battery, #clock {
+#cpu, #memory, #network, #bluetooth, #pulseaudio, #battery, #clock,
+#custom-updates {
     padding: 0 10px;
     color: #a9b1d6;
 }
+/* updates indicator: cyan accent when something is pending, blank otherwise */
+#custom-updates.has-updates { color: #22d3ee; font-weight: bold; }
+#custom-updates.up-to-date  { padding: 0; }
 #network.disconnected { color: #f7768e; }
 #pulseaudio.muted     { color: #6b7194; }
 #bluetooth.connected  { color: #22d3ee; }

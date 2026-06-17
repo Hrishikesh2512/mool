@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+#
+# mool-snapshots -- the graphical "go back to a working system" button.
+#
+# Mool installs onto btrfs with snapper, and snap-pac snapshots every pacman
+# transaction, so a bad rolling-release update is always recoverable. The
+# recovery paths today are the GRUB "snapshots" submenu (at boot) and the
+# snapper CLI. This is the third: pick a snapshot from a list in your running
+# session and roll back to it -- no terminal, no man page. This alone is the
+# feature that saves people from a broken update.
+#
+# Rolling back reboots the machine, so this confirms hard before doing it.
+set -uo pipefail
+
+_LIB="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; . "$_LIB/mool-pkglib"
+have zenity || die "zenity is required"
+
+# --rollback <n>: perform the rollback (runs in the foot terminal for the
+# password prompt and snapper output), then offer to reboot.
+if [[ "${1:-}" == "--rollback" ]]; then
+    num="${2:-}"; [[ -n "$num" ]] || die "no snapshot number"
+    say "Rolling back to snapshot #$num"
+    sudo snapper -c root rollback "$num" || die "rollback failed"
+    echo
+    echo "Rollback staged. It takes effect after a reboot."
+    if zenity --question --title "Mool — Restore" --width 360 \
+         --ok-label "Reboot now" --cancel-label "Later" \
+         --text "Snapshot #$num is staged as the next boot.\nReboot now to use it?"; then
+        systemctl reboot
+    fi
+    exit 0
+fi
+
+# Must be an installed (btrfs/snapper) system.
+if ! have snapper || ! snapper list-configs 2>/dev/null | grep -q '^root'; then
+    zenity --info --width 360 --title "Mool — Restore" \
+        --text "Snapshots aren't configured.\n\nThey become available after you "\
+"install Mool to disk (the live image has nothing to roll back to)."
+    exit 0
+fi
+
+# Pull the snapshot list as number │ date │ description rows.
+rows="$(sudo snapper -c root list --columns number,date,description 2>/dev/null \
+        | awk -F'│' 'NF>=3 {
+            for(i=1;i<=3;i++){gsub(/^[ \t]+|[ \t]+$/,"",$i)}
+            if ($1 ~ /^[0-9]+$/) print $1"\t"$2"\t"$3 }')"
+
+if [[ -z "$rows" ]]; then
+    zenity --info --width 320 --title "Mool — Restore" --text "No snapshots found yet."
+    exit 0
+fi
+
+# Newest first is the most useful order for "undo my last change".
+rows="$(echo "$rows" | sort -t$'\t' -k1 -nr)"
+
+args=(zenity --list --radiolist --width 720 --height 480
+      --title "Mool — Restore a snapshot"
+      --text "Pick a snapshot to roll back to. The system will reboot into it."
+      --column "Pick" --column "#" --column "Date" --column "Description"
+      --print-column 2)
+while IFS=$'\t' read -r num date desc; do
+    [[ -n "$num" ]] && args+=("FALSE" "$num" "$date" "$desc")
+done <<< "$rows"
+
+choice="$("${args[@]}" 2>/dev/null)" || exit 0
+[[ -n "$choice" ]] || exit 0
+
+# Hard confirm: rollback + reboot is disruptive.
+zenity --question --title "Mool — Restore" --width 420 \
+    --ok-label "Roll back" --cancel-label "Cancel" \
+    --text "Roll back the system to snapshot #$choice?\n\n"\
+"Your files in /home are not affected, but installed programs and system "\
+"changes since that snapshot will be undone, and the machine will reboot." \
+    || exit 0
+
+exec foot -e bash -lc "'$0' --rollback '$choice'"

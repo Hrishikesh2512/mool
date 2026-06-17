@@ -84,22 +84,65 @@ works because WSL2 exposes nested virtualization on this CPU.)
 3. In the target machine's firmware: **disable Secure Boot** (the image is
    not signed), boot from USB.
 
-## Stage 3 — First session: the demo loop
+## Stage 3 — Install Mool to your machine
 
-The machine autologs in as `mool` on tty1 and starts Hyprland. The Waybar
-center module reads `○ no task`. Now exercise every layer end to end:
+The USB boots a **live** session (everything runs from RAM, changes are lost on
+reboot). To get a permanent, snapshot-protected dev box, install it to disk.
 
-| Step | Do | What proves what |
-|---|---|---|
-| 1 | **Super+Space**, type `start demo in ~` | HUD → intentd → systemd scope; a terminal opens; mool-router throws it onto a workspace named `demo`; bar shows `◉ demo · <1m` |
-| 2 | In that terminal: `mkdir -p ~/scratch && cd ~/scratch; echo hi > notes.md; nvim notes.md` (edit, save, quit) | every file open is flowing through the eBPF `lsm/file_open` sensor, cgroup-gated |
-| 3 | Close the terminal window (Super+Q), then `Super+Space` → `status` or check the bar | scope exits → moold seals the span: sessionize → digest → embed → `spans.db` |
-| 4 | **Super+Space**, type `resume demo` (or just pick the listed span) | vector search resolves it; terminal + editor reopen at the right cwd/file |
-| 5 | **Super+Space**, `hold awake 30m` → bar gains ☕; `release` drops it | systemd-inhibit actuation path |
-| 6 | **Super+Enter** for a plain terminal; work in it; `resume demo` later finds **nothing** from it | the opt-in privacy boundary is real — unscoped activity is never observed |
+1. Boot the USB and let it reach the desktop (autologin as `mool`).
+2. Open a terminal (**Super+Enter**) and run:
 
-HUD grammar: `start <slug> [in <path>]` · `resume <query>` ·
-`gather <query>` · `hold awake <dur>` · `release` · `status`.
+   ```bash
+   sudo mool-install
+   ```
+
+   It walks you through: the target disk (this **erases** it), a hostname and a
+   real password, optional full-disk **LUKS encryption**, and a **developer-stack
+   checklist**. It then copies the system onto a btrfs layout with snapper +
+   snap-pac (automatic per-`pacman` snapshots) and a graphical login.
+3. Remove the USB and reboot.
+
+> The installer is UEFI-only — boot the USB in UEFI mode (Secure Boot **off**).
+
+## Stage 4 — First boot: zero-setup developer setup
+
+On the first boot of the installed system, Mool runs a one-time out-of-box flow
+(it never nags again):
+
+1. **A short tour** of the intent desktop.
+2. **Pick your dev stacks** — the languages you chose at install are pre-checked;
+   confirm and they install automatically (heavy ones download on demand).
+3. **Connect GitHub** — your Git name/email, an ed25519 SSH key, and `gh auth
+   login`, all in one flow.
+
+Then you're ready to work. A 60-second sanity check:
+
+```bash
+mool doctor            # everything green?
+mool new python hello  # scaffold + run a project
+mool ides              # one-click install VS Code / your IDE
+mool monitor           # live system dashboard
+```
+
+Open **Settings** (Super+,) for the IDE Center, Package Center, System Monitor,
+Developer setup, GitHub setup, and snapshot restore. The full developer workflow
+is in **[DEVELOPER-GUIDE.md](DEVELOPER-GUIDE.md)**.
+
+### The intent desktop (optional, any session)
+
+Mool's signature feature is addressing work by *meaning*. Press **Super+Space**
+and state an intent:
+
+| Do | What happens |
+|---|---|
+| `start billing in ~/code` | Opens a named workspace + scoped terminal; the bar shows `◉ billing` |
+| work in it, then close it | Mool seals the session — what you touched is embedded into `spans.db` |
+| `resume billing` (later) | Reopens the terminal/editor at the right place |
+| `hold awake 30m` / `release` | Inhibits sleep while you run something long |
+
+Grammar: `start <slug> [in <path>]` · `resume <query>` · `gather <query>` ·
+`hold awake <dur>` · `release` · `status`. Only activity inside a `start`ed task is
+ever observed — a plain **Super+Enter** terminal is never recorded.
 
 ## Verifying the stack (in a terminal on the live system)
 

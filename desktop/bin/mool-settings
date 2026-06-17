@@ -3,33 +3,65 @@
 mool-settings -- the personalization & system hub (shelf gear button, bind
 Super+comma).
 
-A single zenity menu that gathers the everyday settings surfaces a desktop
-needs and routes each to the right tool. Nothing bespoke where a Fedora-grade
-GUI already exists -- this is a launcher with a friendly face, themed by the
-GTK Adwaita-dark settings the rest of the shell uses.
+A centered frosted wofi panel -- visually identical to the intent HUD, the app
+launcher and the shortcut cheatsheet -- that gathers the everyday settings
+surfaces a desktop needs and routes each to the right tool. Nothing bespoke
+where a Fedora-grade GUI already exists: this is a launcher with a friendly,
+on-brand face. Each row carries a JetBrainsMono Nerd Font glyph (the same font
+the rest of the wofi shell uses) so it reads as a real settings grid, not a
+plain list.
 """
 
 import shutil
 import subprocess
 import sys
 
-# label -> handler key. Order is the menu order.
+# (glyph, label, handler key). Order is the menu order. Glyphs are Nerd Font
+# (Font Awesome) codepoints, present in the JetBrainsMono Nerd Font the wofi
+# stylesheet selects.
 ENTRIES = [
-    ("Wallpaper",            "wallpaper"),
-    ("Bluetooth",            "bluetooth"),
-    ("Network",              "network"),
-    ("Sound",                "sound"),
-    ("Power profile",        "power"),
-    ("Storage & disks",      "storage"),
-    ("Keyboard shortcuts",   "shortcuts"),
-    ("About Mool",           "about"),
+    ("", "Wallpaper",          "wallpaper"),
+    ("", "Wi-Fi",              "wifi"),
+    ("", "Bluetooth",          "bluetooth"),
+    ("", "Network (advanced)", "network"),
+    ("", "Sound",              "sound"),
+    ("", "Power profile",      "power"),
+    ("", "Storage & disks",    "storage"),
+    ("", "IDE Center",        "ides"),
+    ("", "Package Center",    "packages"),
+    ("", "System Monitor",    "monitor"),
+    ("", "Developer setup",   "devsetup"),
+    ("", "GitHub & Git",      "gitsetup"),
+    ("", "Restore snapshot",  "restore"),
+    ("", "Keyboard shortcuts", "shortcuts"),
+    ("", "About Mool",         "about"),
 ]
 
 POWER_PROFILES = [
-    ("Power saver",   "power-saver"),
-    ("Balanced",      "balanced"),
-    ("Performance",   "performance"),
+    ("", "Power saver",  "power-saver"),
+    ("", "Balanced",     "balanced"),
+    ("", "Performance",  "performance"),
 ]
+
+# Centered frosted panel, matching mool-launch / mool-keys. Hyprland blurs the
+# wofi namespace (layerrule) so this inherits the glass backdrop automatically.
+WOFI = [
+    "wofi", "--dmenu", "--insensitive", "--location", "center",
+    "--width", "420", "--cache-file", "/dev/null",
+    "--define", "hide_scroll=true",
+]
+
+
+def wofi(prompt, rows, lines=None):
+    """Show a frosted picker; return the chosen row text (glyph + label)."""
+    argv = WOFI + ["--prompt", prompt, "--lines", str(lines or len(rows))]
+    out = subprocess.run(argv, input="\n".join(rows),
+                         capture_output=True, text=True)
+    return out.stdout.strip()
+
+
+def row(glyph, label):
+    return f"{glyph}   {label}"
 
 
 def spawn(argv):
@@ -44,22 +76,11 @@ def notify(msg):
     subprocess.run(["notify-send", "--app-name=mool", "Settings", msg])
 
 
-def zenity_list(title, text, rows, columns):
-    """rows: flat list of cell strings; columns: header names."""
-    argv = ["zenity", "--list", "--title", title, "--text", text,
-            "--width", "420", "--height", "380", "--hide-header"]
-    for c in columns:
-        argv += ["--column", c]
-    argv += rows
-    out = subprocess.run(argv, capture_output=True, text=True)
-    return out.stdout.strip()
-
-
 def power_menu():
-    choice = zenity_list("Power profile", "Choose a power profile",
-                         [lbl for lbl, _ in POWER_PROFILES], ["Profile"])
-    for lbl, prof in POWER_PROFILES:
-        if lbl == choice:
+    rows = [row(g, lbl) for g, lbl, _ in POWER_PROFILES]
+    choice = wofi("power profile", rows)
+    for g, lbl, prof in POWER_PROFILES:
+        if choice == row(g, lbl):
             r = subprocess.run(["powerprofilesctl", "set", prof],
                                capture_output=True, text=True)
             notify(f"Power profile: {lbl}" if r.returncode == 0
@@ -68,42 +89,49 @@ def power_menu():
 
 
 def about():
+    pretty = ""
     try:
-        pretty = ""
         for line in open("/etc/os-release", encoding="utf-8"):
             if line.startswith("PRETTY_NAME="):
                 pretty = line.split("=", 1)[1].strip().strip('"')
-        subprocess.run(["zenity", "--info", "--title", "About Mool",
-                        "--width", "360", "--text",
-                        f"<b>{pretty or 'Mool OS'}</b>\n\n"
-                        "A semantic intent OS.\n"
-                        "Super+Space to state an intent · Super+/ for shortcuts."])
     except OSError:
         pass
+    subprocess.run(["zenity", "--info", "--title", "About Mool",
+                    "--width", "360", "--text",
+                    f"<b>{pretty or 'Mool OS'}</b>\n\n"
+                    "A semantic intent OS.\n"
+                    "Super+Space to state an intent · Super+/ for shortcuts."])
 
 
 HANDLERS = {
     "wallpaper":  lambda: spawn(["mool-wallpaper"]),
+    "wifi":       lambda: spawn(["mool-wifi"]),
     "bluetooth":  lambda: spawn(["blueman-manager"]),
     "network":    lambda: spawn(["nm-connection-editor"]),
     "sound":      lambda: spawn(["pavucontrol"]),
     "power":      power_menu,
     "storage":    lambda: spawn(["gnome-disks"]),
+    "ides":       lambda: spawn(["mool-ides"]),
+    "packages":   lambda: spawn(["mool-pkgs"]),
+    "monitor":    lambda: spawn(["mool-monitor"]),
+    "devsetup":   lambda: spawn(["mool-devsetup", "--force"]),
+    "gitsetup":   lambda: spawn(["mool-git-setup", "--force"]),
+    "restore":    lambda: spawn(["mool-snapshots"]),
     "shortcuts":  lambda: spawn(["mool-keys"]),
     "about":      about,
 }
 
 
 def main():
-    if not shutil.which("zenity"):
-        notify("zenity is not installed")
+    if not shutil.which("wofi"):
+        notify("wofi is not installed")
         return 1
-    choice = zenity_list("Mool Settings", "Settings",
-                         [lbl for lbl, _ in ENTRIES], ["Setting"])
+    rows = [row(g, lbl) for g, lbl, _ in ENTRIES]
+    choice = wofi("settings", rows)
     if not choice:
         return 0
-    for lbl, key in ENTRIES:
-        if lbl == choice:
+    for g, lbl, key in ENTRIES:
+        if choice == row(g, lbl):
             HANDLERS[key]()
             return 0
     return 0

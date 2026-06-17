@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+#
+# mool-pkgs -- the Package Center: search and install software with no terminal
+# and no memorising pacman flags. Type "blender", pick it, click install.
+#
+# Searches the official repos (and the AUR when paru is present), shows the hits
+# in a picker, and installs the chosen one in a visible terminal. paru handles
+# both repo and AUR packages; when it isn't there yet, repo packages still
+# install via pacman and an AUR pick bootstraps paru on demand (mool-pkglib).
+set -uo pipefail
+
+_LIB="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; . "$_LIB/mool-pkglib"
+
+# --install <pkg>: actually install the chosen package (runs in the terminal).
+if [[ "${1:-}" == "--install" ]]; then
+    pkg="${2:-}"; [[ -n "$pkg" ]] || die "nothing to install"
+    if have paru; then
+        paru -S --needed "$pkg"
+    elif pacman -Si "$pkg" >/dev/null 2>&1; then
+        pac_install "$pkg"
+    else
+        say "$pkg is not in the official repos — trying the AUR"
+        aur_install "$pkg"
+    fi
+    exit 0
+fi
+
+# GUI mode.
+have zenity || die "zenity is required for the Package Center"
+
+term="$(zenity --entry --width 440 --title "Mool — Package Center" \
+        --text "Search for software to install:")" || exit 0
+term="$(echo "$term" | tr -s ' ' | sed 's/^ *//;s/ *$//')"
+[[ -n "$term" ]] || exit 0
+
+# Collapse `pacman -Ss` / `paru -Ss` output (a header line + indented body) into
+# one "name<TAB>source<TAB>description" row per package.
+collapse() {
+    awk '
+        /^[^ ]/ { if (name) print name "\t" src "\t" desc;
+                  split($1, a, "/"); src=a[1]; name=a[2]; desc=""; next }
+        { sub(/^ +/, ""); desc = (desc=="" ? $0 : desc " " $0) }
+        END { if (name) print name "\t" src "\t" desc }'
+}
+
+results="$(pacman -Ss "$term" 2>/dev/null | collapse)"
+have paru && results="$results"$'\n'"$(paru -Ss --aur "$term" 2>/dev/null | collapse)"
+results="$(echo "$results" | grep -v '^[[:space:]]*$' | head -n 60)"
+
+if [[ -z "$results" ]]; then
+    zenity --info --width 320 --title "Mool — Package Center" \
+        --text "No packages found for \"$term\"."
+    exit 0
+fi
+
+# Build the picker (radiolist: choose one), printing back the package name.
+args=(zenity --list --radiolist --width 760 --height 480
+      --title "Mool — Package Center"
+      --text "Results for \"$term\" — select a package to install:"
+      --column "Pick" --column "Package" --column "Source" --column "Description"
+      --print-column 2)
+while IFS=$'\t' read -r name src desc; do
+    [[ -n "$name" ]] && args+=("FALSE" "$name" "$src" "$desc")
+done <<< "$results"
+
+choice="$("${args[@]}" 2>/dev/null)" || exit 0
+[[ -n "$choice" ]] || exit 0
+
+exec foot -e bash -lc "'$0' --install '$choice'; echo; read -rp 'Done. Press Enter to close. '"

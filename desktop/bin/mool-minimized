@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""
+mool-minimized -- the restore half of Mool's window minimize.
+
+Hyprland has no native minimize. Mool "minimizes" a window by stashing it on
+the special:minimized workspace (mool-minimize / Super+H). The shelf taskbar
+(waybar wlr/taskbar) keeps showing every toplevel, so the minimized window is
+still a click target there -- the intended "click the app on the taskbar to
+bring it back" gesture.
+
+The catch: clicking it asks Hyprland to *activate* the window, and activating a
+window parked on a special workspace only flashes that workspace as a dimmed
+overlay; it never brings the window home. That is the "minimize doesn't work"
+symptom.
+
+This daemon closes the gap. It tails Hyprland's event socket, remembers the
+last real (non-special) workspace the user was on, and whenever a window that
+is currently stashed on special:minimized becomes active, it pulls that window
+onto the remembered workspace and focuses it -- a true restore. Started once
+per session from hyprland.conf (exec-once).
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+
+MINIMIZED_WS = "special:minimized"
+
+
+def runtime_socket():
+    xdg = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    his = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not his:
+        sys.exit("mool-minimized: HYPRLAND_INSTANCE_SIGNATURE unset")
+    return os.path.join(xdg, "hypr", his, ".socket2.sock")
+
+
+def hctl_json(kind):
+    out = subprocess.run(["hyprctl", "-j", kind],
+                         capture_output=True, text=True).stdout
+    return json.loads(out or "null")
+
+
+def dispatch(*args):
+    subprocess.run(["hyprctl", "dispatch", *args],
+                   capture_output=True, text=True)
+
+
+def norm(addr):
+    """Normalize a window address to bare lowercase hex (no 0x)."""
+    addr = addr.strip().lower()
+    return addr[2:] if addr.startswith("0x") else addr
+
+
+def window_workspace(addr):
+    want = norm(addr)
+    for c in hctl_json("clients") or []:
+        if norm(c.get("address", "")) == want:
+            return c.get("workspace", {}).get("name")
+    return None
+
+
+def main():
+    sock_path = runtime_socket()
+    last_real_ws = None
+
+    # Seed from the workspace that is active at startup, if it's a real one.
+    aw = hctl_json("activeworkspace")
+    if aw and not str(aw.get("name", "")).startswith("special:"):
+        last_real_ws = aw.get("id")
+
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(sock_path)
+    for line in s.makefile("r", encoding="utf-8", errors="replace"):
+        event, _, data = line.strip().partition(">>")
+
+        if event == "workspacev2":
+            # workspacev2>>WORKSPACEID,WORKSPACENAME. Real-workspace switches
+            # only -- moving to a special workspace emits activespecial*, not
+            # this -- so last_real_ws is never clobbered by the overlay.
+            wid, _, name = data.partition(",")
+            if not name.startswith("special:") and wid.lstrip("-").isdigit():
+                last_real_ws = int(wid)
+
+        elif event == "activewindowv2":
+            # activewindowv2>>ADDRESS (bare hex). Fires when the taskbar
+            # activates the stashed window -- pull it home.
+            addr = data.strip()
+            if not addr or last_real_ws is None:
+                continue
+            if window_workspace(addr) == MINIMIZED_WS:
+                dispatch("movetoworkspace", f"{last_real_ws},address:0x{norm(addr)}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BrokenPipeError, ConnectionError, FileNotFoundError, OSError) as e:
+        sys.exit(f"mool-minimized: {e}")

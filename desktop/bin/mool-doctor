@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+#
+# mool-doctor -- "what's wrong with my box, and how do I fix it".
+#
+# A rolling-release Arch system has a dozen things that can quietly drift: a
+# failed unit, a full disk, pending updates, orphaned packages, a docker socket
+# that never came up. Each is a different command to remember. This rolls them
+# into one read-only report with a verdict per line (OK / WARN / FAIL) and the
+# exact mool/pacman command that fixes it -- so the answer to "is my machine
+# healthy?" is one word and one command, not a research project.
+#
+# Read-only: it never changes anything. Exit status is non-zero if any check
+# FAILs, so it is also usable in scripts / CI-style checks.
+set -uo pipefail
+
+ok=0; warn=0; fail=0
+OK()   { echo -e "  \e[32m[ OK ]\e[0m $1"; ok=$((ok+1)); }
+WARN() { echo -e "  \e[33m[WARN]\e[0m $1${2:+   → $2}"; warn=$((warn+1)); }
+FAIL() { echo -e "  \e[31m[FAIL]\e[0m $1${2:+   → $2}"; fail=$((fail+1)); }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+echo -e "\e[36m== mool doctor ==\e[0m  $(uname -sr), up $(uptime -p 2>/dev/null | sed 's/^up //')"
+echo
+
+# --- disk space on the root filesystem ---------------------------------------
+read -r used pct avail < <(df -P --output=pcent,avail / | awk 'NR==2{gsub("%","",$1); print $1" "$1" "$2}')
+human_avail="$(df -h --output=avail / | awk 'NR==2{print $1}')"
+if   (( pct >= 95 )); then FAIL "Root disk ${pct}% full ($human_avail free)" "mool clean"
+elif (( pct >= 85 )); then WARN "Root disk ${pct}% full ($human_avail free)" "mool clean"
+else OK "Root disk ${pct}% used ($human_avail free)"; fi
+
+# --- failed systemd units (system + user) ------------------------------------
+sysfail="$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}')"
+if [[ -n $sysfail ]]; then
+    FAIL "Failed system units: $(echo "$sysfail" | tr '\n' ' ')" "systemctl status <unit>"
+else OK "No failed system units"; fi
+usrfail="$(systemctl --user --failed --no-legend --plain 2>/dev/null | awk '{print $1}')"
+[[ -n $usrfail ]] && WARN "Failed user units: $(echo "$usrfail" | tr '\n' ' ')" "systemctl --user status <unit>" \
+                  || OK "No failed user units"
+
+# --- pending updates ---------------------------------------------------------
+if have checkupdates; then
+    n="$(checkupdates 2>/dev/null | wc -l)"
+    if (( n > 0 )); then WARN "$n package update(s) pending" "mool update"
+    else OK "System up to date"; fi
+else WARN "checkupdates unavailable" "install pacman-contrib"; fi
+
+# --- orphaned packages -------------------------------------------------------
+if have pacman; then
+    orphans="$(pacman -Qtdq 2>/dev/null | wc -l)"
+    if (( orphans > 0 )); then WARN "$orphans orphaned package(s)" "mool clean"
+    else OK "No orphaned packages"; fi
+fi
+
+# --- docker ------------------------------------------------------------------
+if have docker; then
+    if docker info >/dev/null 2>&1; then OK "Docker is running"
+    else WARN "Docker installed but not reachable" "systemctl start docker.socket; groups | grep -q docker || newgrp docker"; fi
+fi
+
+# --- network -----------------------------------------------------------------
+if ping -c1 -W2 1.1.1.1 >/dev/null 2>&1; then OK "Network reachable"
+else WARN "No network connectivity" "check Wi-Fi / mool-wifi"; fi
+
+# --- snapshots ---------------------------------------------------------------
+if have snapper && snapper list-configs 2>/dev/null | grep -q '^root'; then
+    OK "Btrfs snapshots configured (rollback available)"
+else WARN "Snapshots not configured" "available after installing Mool to disk"; fi
+
+# --- optional tooling (informational) ----------------------------------------
+have paru   && OK "AUR helper present (paru)"   || WARN "No AUR helper" "Package Center / AUR installs need paru"
+have ollama && OK "Local AI present (ollama)"   || WARN "Local AI not installed" "mool ai (will offer to install)"
+
+# --- verdict -----------------------------------------------------------------
+echo
+echo -e "\e[36m== summary ==\e[0m  \e[32m$ok OK\e[0m  \e[33m$warn warn\e[0m  \e[31m$fail fail\e[0m"
+(( fail == 0 )) || exit 1

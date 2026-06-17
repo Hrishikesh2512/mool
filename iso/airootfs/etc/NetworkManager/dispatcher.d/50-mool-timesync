@@ -1,0 +1,39 @@
+#!/bin/bash
+#
+# 50-mool-timesync -- sync the clock the instant the machine reaches the
+# internet.
+#
+# NetworkManager runs the scripts in this directory on every connection event,
+# passing "$1" = interface and "$2" = action. systemd-timesyncd normally only
+# polls on its own schedule, so a freshly booted machine (or one that just
+# joined Wi-Fi) can show a stale clock for a while -- the "time is not in sync"
+# symptom. Here we force an immediate NTP poll the moment full connectivity
+# appears, and re-run the geo-IP timezone guess in case the first boot had no
+# network yet.
+#
+# Mool masks NetworkManager-wait-online for boot speed, so we cannot lean on
+# network-online.target; reacting to NM's own events is what makes the sync
+# happen "the millisecond we connect".
+
+action="$2"
+
+case "$action" in
+    up|connectivity-change|dhcp4-change|dhcp6-change) ;;
+    *) exit 0 ;;
+esac
+
+# Only act once the connection is actually usable end-to-end.
+[ "$(nmcli -t -f CONNECTIVITY general 2>/dev/null)" = "full" ] || exit 0
+
+# Make sure NTP discipline is on, then kick timesyncd so it polls *now*
+# instead of waiting for its next scheduled tick. try-restart is a no-op if the
+# service isn't running, so this never spawns it where it shouldn't be.
+timedatectl set-ntp true 2>/dev/null || true
+systemctl try-restart systemd-timesyncd.service 2>/dev/null || true
+
+# Upgrade the shipped UTC guess to the real timezone. The unit's
+# ConditionPathExists guard makes this a no-op once it has already succeeded,
+# so repeated connects don't hammer the geo-IP endpoint.
+systemctl start --no-block mool-firstboot-tz.service 2>/dev/null || true
+
+exit 0

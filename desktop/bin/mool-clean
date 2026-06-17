@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+#
+# mool-clean -- reclaim disk space safely.
+#
+# An Arch dev box silently accumulates weight: every package version stays in
+# /var/cache/pacman, orphaned dependencies linger, the journal grows without
+# bound, docker keeps dead images. Each has its own incantation and its own
+# footgun (clearing the whole pacman cache loses your rollback packages). This
+# does the safe version of each, keeping the two most recent package versions so
+# downgrades still work, and asks before anything destructive.
+set -euo pipefail
+
+say()   { echo -e "\n\e[36m>> $*\e[0m"; }
+have()  { command -v "$1" >/dev/null 2>&1; }
+ask()   { local p="$1" v; read -rp "$p [y/N]: " v; [[ $v =~ ^[Yy] ]]; }
+disk()  { df -h --output=avail / | awk 'NR==2{print $1}'; }
+
+SUDO=""; [[ $EUID -eq 0 ]] || SUDO="sudo"
+
+before="$(disk)"
+echo -e "\e[36m== mool clean ==\e[0m  free now: $before"
+
+# --- package cache: keep the last 2 versions (downgrade safety) --------------
+if have paccache; then
+    say "Trimming pacman cache (keeping 2 most recent versions)"
+    $SUDO paccache -rk2 || true
+else
+    echo "  paccache unavailable (install pacman-contrib) -- skipping cache trim"
+fi
+
+# --- orphaned packages -------------------------------------------------------
+if have pacman; then
+    mapfile -t orphans < <(pacman -Qtdq 2>/dev/null || true)
+    if (( ${#orphans[@]} > 0 )); then
+        say "Found ${#orphans[@]} orphaned package(s):"
+        printf '  %s\n' "${orphans[@]}"
+        if ask "Remove these orphans?"; then
+            $SUDO pacman -Rns --noconfirm "${orphans[@]}" || true
+        fi
+    else
+        echo -e "\n  No orphaned packages."
+    fi
+fi
+
+# --- AUR cache ---------------------------------------------------------------
+if have paru; then
+    say "Cleaning AUR build cache"
+    paru -Sc --noconfirm || true
+fi
+
+# --- systemd journal ---------------------------------------------------------
+if have journalctl; then
+    say "Vacuuming the journal to 200M"
+    $SUDO journalctl --vacuum-size=200M || true
+fi
+
+# --- docker (optional, asks first) -------------------------------------------
+if have docker && docker info >/dev/null 2>&1; then
+    if ask $'\nPrune unused Docker images/containers/networks?'; then
+        docker system prune -f || true
+    fi
+fi
+
+# --- user cache (optional, asks first) ---------------------------------------
+if [[ -d ${HOME:-/nonexistent}/.cache ]]; then
+    sz="$(du -sh "$HOME/.cache" 2>/dev/null | awk '{print $1}')"
+    if ask $'\n'"~/.cache is $sz. Empty it?"; then
+        rm -rf "${HOME:?}/.cache/"* 2>/dev/null || true
+    fi
+fi
+
+after="$(disk)"
+echo -e "\n\e[32m== done ==\e[0m  free before: $before   free now: $after"

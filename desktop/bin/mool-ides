@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+#
+# mool-ides -- the IDE Center: one-click install for the editors developers
+# actually reach for, with no terminal and no AUR knowledge required.
+#
+# GUI mode (launched from Settings) shows a zenity checklist; the chosen IDEs are
+# then installed in a visible terminal (re-invoking this script with --install)
+# so the user sees progress and answers the single sudo prompt. Repo IDEs go
+# through pacman, AUR ones (PyCharm, Android Studio) through paru, which is
+# bootstrapped on first need by mool-pkglib.
+set -uo pipefail
+
+_LIB="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; . "$_LIB/mool-pkglib"
+
+ORDER=(vscode neovim intellij pycharm androidstudio)
+declare -A DESC RREPO RAUR
+RREPO[vscode]="code";                          DESC[vscode]="Visual Studio Code"
+RREPO[neovim]="neovim";                        DESC[neovim]="Neovim"
+RREPO[intellij]="intellij-idea-community-edition"; DESC[intellij]="IntelliJ IDEA (Community)"
+RAUR[pycharm]="pycharm-community-edition";     DESC[pycharm]="PyCharm (Community)"
+RAUR[androidstudio]="android-studio";          DESC[androidstudio]="Android Studio"
+
+# --install <id...>: do the actual installs (runs in the foot terminal).
+if [[ "${1:-}" == "--install" ]]; then
+    shift
+    for id in "$@"; do
+        say "Installing ${DESC[$id]:-$id}"
+        [[ -n "${RREPO[$id]:-}" ]] && { pac_install ${RREPO[$id]} || warn "$id (repo) failed"; }
+        [[ -n "${RAUR[$id]:-}"  ]] && { aur_install ${RAUR[$id]}  || warn "$id (AUR) failed"; }
+    done
+    say "Done."
+    exit 0
+fi
+
+# GUI mode.
+have zenity || die "zenity is required for the IDE Center"
+pkg_installed() { pacman -Qq "$1" >/dev/null 2>&1; }
+
+args=(zenity --list --checklist --width 560 --height 420
+      --title "Mool — IDE Center"
+      --text "Pick the IDEs and editors to install."
+      --column "Install" --column "id" --column "IDE"
+      --hide-column 2 --print-column 2)
+for id in "${ORDER[@]}"; do
+    label="${DESC[$id]}"
+    pkg="${RREPO[$id]:-${RAUR[$id]:-}}"
+    [[ -n "$pkg" ]] && pkg_installed "$pkg" && label="$label  ✓ installed"
+    args+=("FALSE" "$id" "$label")
+done
+
+sel="$("${args[@]}" 2>/dev/null)" || exit 0
+[[ -n "$sel" ]] || exit 0
+sel="${sel//|/ }"
+
+# Install in a terminal so progress + the sudo prompt are visible.
+exec foot -e bash -lc "'$0' --install $sel; echo; read -rp 'Done. Press Enter to close. '"

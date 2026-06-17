@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+#
+# mool-stacks -- the developer-stack catalog and installer (the engine behind
+# the "pick your languages, everything installs itself" promise).
+#
+# One source of truth for what each stack means in packages, used by three
+# callers: the first-boot wizard (mool-devsetup), the disk installer
+# (mool-install records the user's pick), and the CLI (`mool stacks ...`).
+#
+# Delivery is hybrid (see the project plan): the light stacks -- C/C++, Python,
+# Go, Rust, Node -- are already baked into the live image, so installing them is
+# a near-instant idempotent `pacman --needed`. The heavy ones (Android Studio,
+# PyTorch/TensorFlow, CUDA) are fetched on demand here, and the AUR ones pull in
+# paru, bootstrapping it the first time it's needed so the base image stays lean.
+#
+#   mool-stacks list                 print the catalog (stack<TAB>description)
+#   mool-stacks install <stack...>   install one or more stacks
+#
+# Repo packages go through `sudo pacman`; AUR packages go through `paru` as the
+# invoking user (never root). Each stack installs independently, so one
+# unavailable package can't abort the rest of the selection.
+set -uo pipefail
+
+# Shared install helpers (say/warn/die/have, ensure_paru, pac_install, aur_install).
+_LIB="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; . "$_LIB/mool-pkglib"
+
+# ---- catalog ----------------------------------------------------------------
+# ORDER fixes the display/selection order; REPO/AUR/DESC are keyed by stack id.
+# Keep ids stable: mool-install records them and mool-devsetup reads them back.
+ORDER=(cpp python java rust go web aiml gamedev android ai)
+
+declare -A REPO AUR DESC POST
+REPO[cpp]="base-devel clang gdb cmake ninja meson";        DESC[cpp]="C/C++ — GCC, Clang, GDB, CMake, Make"
+REPO[python]="python python-pip python-virtualenv python-pipx ipython"; DESC[python]="Python — interpreter, pip, venv, pipx"
+REPO[java]="jdk-openjdk maven gradle";                     DESC[java]="Java — OpenJDK, Maven, Gradle"
+REPO[rust]="rust rust-analyzer";                           DESC[rust]="Rust — rustc, cargo, rust-analyzer"
+REPO[go]="go gopls";                                       DESC[go]="Go — toolchain + gopls"
+REPO[web]="nodejs npm typescript";                         DESC[web]="Web — Node.js, npm, TypeScript"
+REPO[aiml]="python-pytorch python-numpy python-pandas python-scikit-learn jupyterlab"; DESC[aiml]="AI/ML — PyTorch, Jupyter, NumPy/Pandas (+CUDA on NVIDIA)"
+REPO[gamedev]="godot sdl2 sfml";                           DESC[gamedev]="Game Dev — Godot, SDL2, SFML"
+REPO[android]="android-tools jdk-openjdk";  AUR[android]="android-studio"; DESC[android]="Android — Studio, SDK, platform-tools"
+REPO[ai]="ollama";                                         DESC[ai]="AI assistant — Ollama + a local model (mool ai)"
+# POST hook: enable the daemon and pull the default model so `mool ai` works
+# out of the box once this stack is selected.
+POST[ai]='sudo systemctl enable --now ollama.service 2>/dev/null || true; ollama pull "${MOOL_AI_MODEL:-llama3.2}"'
+
+# ---- per-stack install ------------------------------------------------------
+install_stack() {
+    local stack="$1"
+    [[ -n "${DESC[$stack]:-}" ]] || { warn "unknown stack '$stack' — skipping"; return 1; }
+    say "Installing stack: ${DESC[$stack]}"
+
+    local repo="${REPO[$stack]:-}"
+    # AI/ML: add the CUDA stack only on an NVIDIA box (pointless and huge otherwise).
+    if [[ $stack == aiml ]] && lspci 2>/dev/null | grep -qi 'nvidia'; then
+        say "NVIDIA GPU detected — adding CUDA"
+        repo="$repo cuda cudnn"
+    fi
+
+    [[ -n "$repo" ]] && { pac_install $repo || warn "some repo packages for '$stack' failed (check names: $repo)"; }
+    local aur="${AUR[$stack]:-}"
+    [[ -n "$aur" ]] && { aur_install $aur || warn "some AUR packages for '$stack' failed: $aur"; }
+
+    # Optional post-install provisioning (e.g. enable a daemon / pull a model).
+    [[ -n "${POST[$stack]:-}" ]] && { say "Provisioning ${stack}"; eval "${POST[$stack]}" || warn "post-install step for '$stack' failed"; }
+}
+
+cmd_list() {
+    local s
+    for s in "${ORDER[@]}"; do printf '%s\t%s\n' "$s" "${DESC[$s]}"; done
+}
+
+cmd_install() {
+    [[ $# -ge 1 ]] || die "nothing to install. Usage: mool-stacks install <stack...>"
+    have pacman || die "pacman not found — this only runs on Mool/Arch"
+    local s rc=0
+    for s in "$@"; do install_stack "$s" || rc=1; done
+    say "Done."
+    return $rc
+}
+
+case "${1:-}" in
+    list)        cmd_list ;;
+    install)     shift; cmd_install "$@" ;;
+    ""|-h|--help|help)
+        cat <<'EOF'
+mool-stacks -- developer-stack installer
+
+Usage:
+  mool-stacks list                 List available stacks
+  mool-stacks install <stack...>   Install one or more stacks
+
+Stacks: cpp python java rust go web aiml gamedev android ai
+EOF
+        ;;
+    *) die "unknown subcommand '$1' (try: list, install)" ;;
+esac

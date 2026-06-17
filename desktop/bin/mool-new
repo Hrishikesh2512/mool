@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+#
+# mool-new -- project generator (`mool new <type> [name]`).
+#
+# Half of "zero setup" is the empty-directory problem: a developer who just
+# wants to try an idea still has to remember the boilerplate -- a CMakeLists, a
+# venv, a vite invocation, the .gitignore. This scaffolds a ready-to-run project
+# for the common stacks in one command, git-inits it (Mool ships git
+# preconfigured), and prints the two or three commands to run it.
+#
+# It prefers the stack's own tooling when present (cargo new, go mod init, npm
+# create vite) and falls back to writing template files, so it degrades sanely
+# on a box where a given stack was not selected at install time.
+set -euo pipefail
+
+die()  { echo -e "\e[31mmool new: $*\e[0m" >&2; exit 1; }
+say()  { echo -e "\e[36m>> $*\e[0m"; }
+next() { echo -e "\n\e[32mNext steps:\e[0m"; while [[ $# -gt 0 ]]; do echo "  $1"; shift; done; }
+
+TYPES="cpp python react flask fastapi go rust"
+
+usage() {
+    cat <<EOF
+mool new -- scaffold a project
+
+Usage: mool new <type> [name]
+
+Types: $TYPES
+
+Examples:
+  mool new cpp hello
+  mool new python myapp
+  mool new react webapp
+  mool new fastapi api
+EOF
+}
+
+[[ $# -ge 1 ]] || { usage; exit 0; }
+case "$1" in -h|--help|help) usage; exit 0 ;; esac
+
+TYPE="$1"
+NAME="${2:-${TYPE}-app}"
+
+# Validate type early so we don't create a directory for a typo.
+case " $TYPES " in *" $TYPE "*) : ;; *) die "unknown type '$TYPE'. Supported: $TYPES" ;; esac
+
+# Never clobber existing work: refuse a target that already has contents.
+if [[ -e $NAME ]]; then
+    [[ -d $NAME ]] || die "'$NAME' exists and is not a directory"
+    [[ -z "$(ls -A "$NAME" 2>/dev/null)" ]] || die "'$NAME' already exists and is not empty"
+fi
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# git-init a freshly created project dir (no-op if git is somehow absent).
+git_init() {
+    have git || return 0
+    ( cd "$1" && git init -q && git add -A && git commit -qm "Initial commit (mool new $TYPE)" \
+        >/dev/null 2>&1 ) || true
+}
+
+scaffold_cpp() {
+    mkdir -p "$NAME/src"
+    cat > "$NAME/CMakeLists.txt" <<EOF
+cmake_minimum_required(VERSION 3.20)
+project($NAME CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_executable($NAME src/main.cpp)
+EOF
+    cat > "$NAME/src/main.cpp" <<'EOF'
+#include <iostream>
+
+int main() {
+    std::cout << "Hello from Mool\n";
+    return 0;
+}
+EOF
+    printf 'build/\n' > "$NAME/.gitignore"
+    printf '# %s\n\nBuild & run:\n\n    cmake -B build && cmake --build build && ./build/%s\n' \
+        "$NAME" "$NAME" > "$NAME/README.md"
+    next "cd $NAME" "cmake -B build && cmake --build build" "./build/$NAME"
+}
+
+scaffold_python() {
+    mkdir -p "$NAME/src"
+    cat > "$NAME/src/main.py" <<'EOF'
+def main() -> None:
+    print("Hello from Mool")
+
+
+if __name__ == "__main__":
+    main()
+EOF
+    cat > "$NAME/pyproject.toml" <<EOF
+[project]
+name = "$NAME"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = []
+EOF
+    : > "$NAME/requirements.txt"
+    printf '.venv/\n__pycache__/\n*.pyc\n' > "$NAME/.gitignore"
+    if have python; then ( cd "$NAME" && python -m venv .venv ) || true; fi
+    next "cd $NAME" "source .venv/bin/activate" "python src/main.py"
+}
+
+scaffold_react() {
+    if have npm; then
+        say "Scaffolding a Vite + React app (this fetches packages)"
+        npm create vite@latest "$NAME" -- --template react
+        next "cd $NAME" "npm install" "npm run dev"
+        return 0   # vite makes its own dir/files; skip the generic git_init
+    fi
+    die "node/npm not found. Install the Web Development stack first (mool will add it)."
+}
+
+scaffold_flask() {
+    mkdir -p "$NAME/templates"
+    cat > "$NAME/app.py" <<'EOF'
+from flask import Flask, render_template
+
+app = Flask(__name__)
+
+
+@app.route("/")
+def index():
+    return render_template("index.html", name="Mool")
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
+EOF
+    cat > "$NAME/templates/index.html" <<'EOF'
+<!doctype html>
+<title>Flask on Mool</title>
+<h1>Hello from {{ name }}</h1>
+EOF
+    printf 'flask\n' > "$NAME/requirements.txt"
+    printf '.venv/\n__pycache__/\n*.pyc\n' > "$NAME/.gitignore"
+    if have python; then ( cd "$NAME" && python -m venv .venv \
+        && ./.venv/bin/pip install -q flask ) || true; fi
+    next "cd $NAME" "source .venv/bin/activate" "flask run"
+}
+
+scaffold_fastapi() {
+    mkdir -p "$NAME"
+    cat > "$NAME/main.py" <<'EOF'
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/")
+def read_root():
+    return {"hello": "Mool"}
+EOF
+    printf 'fastapi\nuvicorn[standard]\n' > "$NAME/requirements.txt"
+    printf '.venv/\n__pycache__/\n*.pyc\n' > "$NAME/.gitignore"
+    if have python; then ( cd "$NAME" && python -m venv .venv \
+        && ./.venv/bin/pip install -q fastapi "uvicorn[standard]" ) || true; fi
+    next "cd $NAME" "source .venv/bin/activate" "uvicorn main:app --reload"
+}
+
+scaffold_go() {
+    if have go; then
+        mkdir -p "$NAME"
+        ( cd "$NAME" && go mod init "$NAME" >/dev/null )
+        cat > "$NAME/main.go" <<'EOF'
+package main
+
+import "fmt"
+
+func main() {
+    fmt.Println("Hello from Mool")
+}
+EOF
+        next "cd $NAME" "go run ."
+    else
+        die "go not found. Install the Go stack first."
+    fi
+}
+
+scaffold_rust() {
+    if have cargo; then
+        cargo new "$NAME"   # cargo makes the dir + git repo itself
+        next "cd $NAME" "cargo run"
+        return 0
+    fi
+    die "cargo not found. Install the Rust stack first."
+}
+
+say "Creating $TYPE project: $NAME"
+case "$TYPE" in
+    cpp)     scaffold_cpp ;;
+    python)  scaffold_python ;;
+    react)   scaffold_react ;;
+    flask)   scaffold_flask ;;
+    fastapi) scaffold_fastapi ;;
+    go)      scaffold_go ;;
+    rust)    scaffold_rust ;;
+esac
+
+# react (vite) and rust (cargo) initialise their own git repo; for the rest,
+# make the first commit so the project starts versioned out of the box.
+case "$TYPE" in react|rust) : ;; *) git_init "$NAME" ;; esac
+echo -e "\n\e[32mDone.\e[0m Project ready at ./$NAME"

@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""
+mool-minimize -- Mool's window minimize, with Windows-style minimize/restore-all.
+
+Hyprland has no native minimize, so Mool "minimizes" by stashing a window on
+the special:minimized workspace. The shelf taskbar (waybar wlr/taskbar) keeps
+listing every toplevel, so a stashed window is still a click-to-restore target
+there -- that per-window round trip is completed by the mool-minimized daemon.
+
+Modes:
+  mool-minimize            minimize the focused window          (Super+H)
+  mool-minimize all        minimize EVERY window on the active
+                           workspace -- 3-finger swipe down, the
+                           Windows "minimize all / show desktop" feel
+  mool-minimize restore    bring every minimized window back to the
+                           active workspace -- 3-finger swipe up
+
+`all` and `restore` are a matched pair: swipe down to clear the screen to the
+wallpaper, swipe up to put everything back exactly where it was.
+"""
+
+import json
+import subprocess
+import sys
+
+MINIMIZED = "special:minimized"
+
+
+def hctl(*args):
+    return subprocess.run(["hyprctl", *args], capture_output=True, text=True)
+
+
+def hctl_json(kind):
+    return json.loads(hctl("-j", kind).stdout or "null")
+
+
+def move(address, workspace):
+    hctl("dispatch", "movetoworkspacesilent", f"{workspace},address:{address}")
+
+
+def minimize_focused():
+    # No address -> acts on the active window (the Super+H behavior).
+    hctl("dispatch", "movetoworkspacesilent", MINIMIZED)
+
+
+def minimize_all():
+    active = hctl_json("activeworkspace")
+    if not active:
+        return
+    for c in hctl_json("clients") or []:
+        if c["workspace"]["id"] == active["id"]:
+            move(c["address"], MINIMIZED)
+
+
+def restore_all():
+    # Windows are hidden, so the active workspace is the bare desktop they
+    # came from -- restore them straight onto it.
+    active = hctl_json("activeworkspace")
+    if not active:
+        return
+    for c in hctl_json("clients") or []:
+        if c["workspace"]["name"] == MINIMIZED:
+            move(c["address"], active["id"])
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "focused"
+    if mode == "all":
+        minimize_all()
+    elif mode == "restore":
+        restore_all()
+    else:
+        minimize_focused()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

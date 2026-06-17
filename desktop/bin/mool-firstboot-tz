@@ -16,9 +16,16 @@ set -uo pipefail
 STAMP=/var/lib/mool/tz-done
 ZONEINFO=/usr/share/zoneinfo
 
+command -v timedatectl >/dev/null || exit 0
+
+# Always keep the clock synced from the internet over NTP (systemd-timesyncd).
+# This is independent of the timezone guess below, so do it every boot before
+# the stamp short-circuit -- otherwise an installed system (where the stamp
+# exists) would never turn NTP on and would drift from whatever the RTC held.
+timedatectl set-ntp true 2>/dev/null || true
+
 [[ -f $STAMP ]] && exit 0
 command -v curl >/dev/null || exit 0
-command -v timedatectl >/dev/null || exit 0
 
 tz=""
 for _ in 1 2 3 4 5; do

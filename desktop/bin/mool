@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+#
+# mool -- the one command a developer runs for daily chores.
+#
+# Mool's pitch is "the fastest zero-setup Arch box for developers": pick your
+# stacks at install and never touch setup again. This is the verb that ties the
+# day-to-day together so nobody has to remember the underlying pacman / snapper /
+# systemd incantations:
+#
+#     mool new <type> [name]   scaffold a ready-to-run project
+#     mool update              upgrade the system (repo + AUR)
+#     mool doctor              health check -- what's wrong and how to fix it
+#     mool clean               reclaim disk (caches, orphans, journal)
+#     mool backup [desc]       take a named btrfs snapshot to roll back to
+#     mool ai [prompt]         ask the local AI assistant
+#
+# It is a thin dispatcher: new/doctor/clean/backup/ai live in sibling mool-<cmd>
+# scripts (one tool per file, matching the rest of desktop/bin); update/help are
+# handled here because they are a couple of lines each.
+set -euo pipefail
+
+die() { echo -e "\e[31mmool: $*\e[0m" >&2; exit 1; }
+
+VERSION="0.1"
+
+usage() {
+    cat <<'EOF'
+mool -- developer command center
+
+Usage: mool <command> [args]
+
+Commands:
+  new <type> [name]   Scaffold a project (cpp, python, react, flask, fastapi, go, rust)
+  stacks [install …]  List or install developer stacks (C/C++, Python, AI/ML, …)
+  ides                IDE Center — one-click editor/IDE installs
+  pkgs [search]       Package Center — search & install software (repo + AUR)
+  monitor             System Monitor dashboard (CPU/RAM/GPU/Net/Docker/Battery)
+  git-setup           Configure Git identity, SSH key and GitHub login
+  restore             Restore (roll back to) a previous snapshot
+  update              Upgrade the system (pacman -Syu, plus AUR if paru is installed)
+  doctor              Check system health and suggest fixes
+  clean               Reclaim disk space (package caches, orphans, journal)
+  backup [desc]       Take a named snapshot you can roll back to
+  ai [prompt]         Ask the local AI assistant (explain, error, or a question)
+  help                Show this help
+  version             Show the mool version
+
+Run 'mool <command> --help' for command-specific help where available.
+EOF
+}
+
+[[ $# -ge 1 ]] || { usage; exit 0; }
+
+cmd="$1"; shift
+case "$cmd" in
+    new|doctor|clean|backup|ai|stacks|ides|pkgs|monitor|git-setup)
+        helper="mool-$cmd"
+        command -v "$helper" >/dev/null || die "$helper not found on PATH"
+        exec "$helper" "$@"
+        ;;
+    restore|snapshots)
+        command -v mool-snapshots >/dev/null || die "mool-snapshots not found on PATH"
+        exec mool-snapshots "$@"
+        ;;
+    update)
+        echo -e "\e[36m>> Updating Mool\e[0m"
+        echo "(installed systems snapshot automatically before the upgrade)"
+        sudo pacman -Syu "$@"
+        if command -v paru >/dev/null; then
+            echo -e "\n\e[36m>> Updating AUR packages\e[0m"
+            paru -Sua
+        fi
+        ;;
+    help|-h|--help)   usage ;;
+    version|-v|--version) echo "mool $VERSION" ;;
+    *) echo -e "\e[31mmool: unknown command '$cmd'\e[0m" >&2; echo; usage; exit 2 ;;
+esac

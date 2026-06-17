@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#
+# mool-update -- run a full system update in a terminal (the click action of the
+# waybar updates indicator, and a handy `mool-update` command).
+#
+# On an installed system snap-pac has already wired a pre/post snapshot around
+# every pacman transaction, so this upgrade is automatically rolled-back-able
+# from the GRUB "snapshots" submenu if it ever goes wrong.
+exec foot -e bash -lc '
+    echo "Updating Mool…"
+    echo "(installed systems snapshot automatically before the upgrade)"
+    echo
+    sudo pacman -Syu
+    echo
+    read -rp "Done. Press Enter to close. "
+'

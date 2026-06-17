@@ -7,11 +7,18 @@
 # Reached from the power menu ("Install Mool to disk…") or run directly with
 # sudo. UEFI only (matches the live image). This ERASES the chosen disk.
 #
-# Approach: rsync the live root onto a fresh GPT (ESP + ext4 root), regenerate
-# a normal initramfs (the live one uses archiso hooks and will not boot from
-# disk), install GRUB for UEFI, then in the chroot set a password, fix the
-# hostname/locale, drop the live-only hacks (passwordless autologin + the
-# password-clearing unlock unit) and leave the rest of Mool's services enabled.
+# Approach: rsync the live root onto a fresh GPT (ESP + btrfs root, optionally
+# LUKS-encrypted), lay out snapper-friendly subvolumes, regenerate a normal
+# initramfs (the live one uses archiso hooks and will not boot from disk),
+# install GRUB for UEFI, then in the chroot set a password, fix the
+# hostname/locale, wire up automatic pre/post-pacman snapshots (snapper +
+# snap-pac + grub-btrfs), a Plymouth boot splash and a graphical greeter, drop
+# the live-only hacks (passwordless autologin + the password-clearing unlock
+# unit) and leave the rest of Mool's services enabled.
+#
+# btrfs gives the headline feature: every `pacman` transaction is snapshotted,
+# so a bad rolling-release update is one "boot a snapshot" away from undone --
+# the safety net a daily-driver Arch box needs.
 set -euo pipefail
 
 die()  { echo -e "\e[31mmool-install: $*\e[0m" >&2; exit 1; }
@@ -20,7 +27,7 @@ ask()  { local p="$1" v; read -rp "$p" v; echo "$v"; }
 
 [[ $EUID -eq 0 ]]            || die "run as root (sudo mool-install)"
 [[ -d /sys/firmware/efi ]]  || die "this installer is UEFI-only; boot the ISO in UEFI mode"
-for tool in sgdisk mkfs.fat mkfs.ext4 rsync genfstab arch-chroot grub-install; do
+for tool in sgdisk mkfs.fat mkfs.btrfs cryptsetup rsync genfstab arch-chroot grub-install; do
     command -v "$tool" >/dev/null || die "missing required tool: $tool"
 done
 
@@ -48,10 +55,49 @@ while :; do
     echo "passwords empty or did not match; try again"
 done
 
+# Optional full-disk encryption (LUKS2 on the root partition). Default off so
+# the common case stays simple; recommended on a laptop that leaves the house.
+ENCRYPT=no; LUKSPW=""
+if [[ "$(ask 'Encrypt the disk with a passphrase? [y/N]: ')" =~ ^[Yy] ]]; then
+    ENCRYPT=yes
+    while :; do
+        read -rsp 'Disk encryption passphrase: ' L1; echo
+        read -rsp 'Repeat passphrase: ' L2; echo
+        [[ -n $L1 && $L1 == "$L2" ]] && break
+        echo "passphrases empty or did not match; try again"
+    done
+    LUKSPW="$L1"
+fi
+
+# Developer stacks: capture the user's pick now (TTY), install it on first boot
+# (mool-devsetup reads the file written below). The catalog comes from
+# mool-stacks so there is one source of truth; heavy stacks are fetched then, not
+# baked, so this only records intent and never blocks the install on a download.
+STACKS=""
+if command -v mool-stacks >/dev/null; then
+    mapfile -t _rows < <(mool-stacks list 2>/dev/null)
+    if (( ${#_rows[@]} )); then
+        say "Developer stacks (installed automatically on first boot)"
+        declare -a _ids; i=1
+        for row in "${_rows[@]}"; do
+            _ids[i]="${row%%$'\t'*}"
+            printf "  %2d) %s\n" "$i" "${row#*$'\t'}"
+            i=$((i+1))
+        done
+        echo "     (you can also add/remove these later with: mool stacks)"
+        sel="$(ask 'Pick numbers to install, space-separated (Enter to skip): ')"
+        for n in $sel; do
+            [[ $n =~ ^[0-9]+$ && -n "${_ids[$n]:-}" ]] && STACKS="$STACKS ${_ids[$n]}"
+        done
+        STACKS="${STACKS# }"
+    fi
+fi
+
 # ---- 2. partition + format --------------------------------------------------
-say "Partitioning $DISK (GPT: 512M ESP + ext4 root)"
+say "Partitioning $DISK (GPT: 512M ESP + btrfs root$([[ $ENCRYPT == yes ]] && echo ', LUKS-encrypted'))"
 umount -R /mnt 2>/dev/null || true
 swapoff -a 2>/dev/null || true
+cryptsetup close cryptroot 2>/dev/null || true
 wipefs -a "$DISK"
 sgdisk -Z "$DISK"
 sgdisk -n1:0:+512M -t1:ef00 -c1:"EFI System" \
@@ -59,10 +105,39 @@ sgdisk -n1:0:+512M -t1:ef00 -c1:"EFI System" \
 partprobe "$DISK" 2>/dev/null || true; sleep 1
 
 mkfs.fat -F32 -n MOOL_ESP "$ESP"
-mkfs.ext4 -F -L mool-root "$ROOT"
 
-mount "$ROOT" /mnt
-mkdir -p /mnt/boot
+# Optionally wrap the root partition in LUKS2. ROOTDEV is what we format and
+# mount; ROOTSRC (the bare partition) is what the initramfs unlocks.
+ROOTSRC="$ROOT"
+if [[ $ENCRYPT == yes ]]; then
+    say "Encrypting $ROOT (LUKS2)"
+    printf '%s' "$LUKSPW" | cryptsetup luksFormat --type luks2 --batch-mode "$ROOT" -
+    printf '%s' "$LUKSPW" | cryptsetup open "$ROOT" cryptroot -
+    ROOTDEV=/dev/mapper/cryptroot
+else
+    ROOTDEV="$ROOT"
+fi
+
+mkfs.btrfs -f -L mool-root "$ROOTDEV"
+
+# Snapper-friendly subvolume layout: @ is the rollback unit (root fs), the
+# rest are carved out so a root rollback does not drag /home, logs or the
+# package cache back in time with it.
+mount "$ROOTDEV" /mnt
+btrfs subvolume create /mnt/@
+btrfs subvolume create /mnt/@home
+btrfs subvolume create /mnt/@log
+btrfs subvolume create /mnt/@pkg
+umount /mnt
+
+BOPT="noatime,compress=zstd:1,space_cache=v2"
+mount -o "$BOPT,subvol=@" "$ROOTDEV" /mnt
+# Note: /.snapshots is deliberately NOT created here -- snapper's create-config
+# (in the chroot) makes it as its own subvolume and fails if it already exists.
+mkdir -p /mnt/{boot,home,var/log,var/cache/pacman/pkg}
+mount -o "$BOPT,subvol=@home" "$ROOTDEV" /mnt/home
+mount -o "$BOPT,subvol=@log"  "$ROOTDEV" /mnt/var/log
+mount -o "$BOPT,subvol=@pkg"  "$ROOTDEV" /mnt/var/cache/pacman/pkg
 mount "$ESP" /mnt/boot
 
 # ---- 3. copy the live system ------------------------------------------------
@@ -70,14 +145,37 @@ say "Copying the live system to $ROOT (this is the long step)"
 rsync -aAXH --numeric-ids --info=progress2 / /mnt/ \
     --exclude='/dev/*'  --exclude='/proc/*' --exclude='/sys/*' \
     --exclude='/run/*'  --exclude='/tmp/*'  --exclude='/mnt/*' \
-    --exclude='/media/*' --exclude='/lost+found' \
+    --exclude='/media/*' --exclude='/lost+found' --exclude='/.snapshots/*' \
     --exclude='/var/lib/mool/hf-cache/locks'
 
-# genfstab fresh (the live /etc/fstab is empty/archiso-specific)
+# genfstab fresh (the live /etc/fstab is empty/archiso-specific). It records
+# every subvol mount we just made, so the installed system reassembles them.
 say "Generating /etc/fstab"
 genfstab -U /mnt > /mnt/etc/fstab
 
+# Hand the chosen dev stacks to the installed system; mool-devsetup pre-checks
+# them in its first-boot wizard so the install-time pick carries through.
+if [[ -n "${STACKS:-}" ]]; then
+    mkdir -p /mnt/var/lib/mool
+    echo "$STACKS" > /mnt/var/lib/mool/devstacks
+    say "Recorded dev stacks for first boot: $STACKS"
+fi
+
 # ---- 4. configure inside the chroot -----------------------------------------
+# Build the initramfs HOOKS and kernel cmdline out here (they branch on
+# encryption), then expand them into the chroot script below.
+ROOT_UUID="$(blkid -s UUID -o value "$ROOT")"
+if [[ $ENCRYPT == yes ]]; then
+    # plymouth-encrypt unlocks the LUKS root from the splash on boot.
+    HOOKS_LINE='HOOKS=(base udev plymouth autodetect microcode modconf kms keyboard keymap consolefont block plymouth-encrypt filesystems fsck)'
+    GRUB_CMDLINE="lsm=landlock,lockdown,yama,integrity,bpf rootflags=subvol=@ cryptdevice=UUID=${ROOT_UUID}:cryptroot root=/dev/mapper/cryptroot"
+    GRUB_CRYPT="GRUB_ENABLE_CRYPTODISK=y"
+else
+    HOOKS_LINE='HOOKS=(base udev plymouth autodetect microcode modconf kms keyboard keymap consolefont block filesystems fsck)'
+    GRUB_CMDLINE="lsm=landlock,lockdown,yama,integrity,bpf rootflags=subvol=@"
+    GRUB_CRYPT=""
+fi
+
 say "Configuring the installed system"
 arch-chroot /mnt /bin/bash -euo pipefail <<CHROOT
 echo "$HOSTNAME" > /etc/hostname
@@ -88,23 +186,36 @@ grep -q '^en_US.UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/local
 locale-gen
 [ -f /etc/locale.conf ] || echo 'LANG=en_US.UTF-8' > /etc/locale.conf
 
-# a normal initramfs -- the live image's archiso hooks cannot boot a disk
+# a normal initramfs -- the live image's archiso hooks cannot boot a disk.
+# The plymouth hook (and plymouth-encrypt when LUKS is on) is folded into the
+# HOOKS line computed outside the chroot.
 rm -f /etc/mkinitcpio.conf.d/archiso.conf
-cat > /etc/mkinitcpio.conf.d/mool.conf <<'MK'
-HOOKS=(base udev autodetect microcode modconf kms keyboard keymap consolefont block filesystems fsck)
-MK
+echo "$HOOKS_LINE" > /etc/mkinitcpio.conf.d/mool.conf
+# Branded boot splash. 'spinner' is a clean built-in dark theme; baked into the
+# initramfs by the mkinitcpio -P below.
+plymouth-set-default-theme spinner || true
 mkinitcpio -P
 
-# bootloader: GRUB for UEFI, carrying the lsm=...,bpf line moold needs
-sed -i 's|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 rd.udev.log_level=3 nowatchdog"|' /etc/default/grub
-sed -i 's|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX="lsm=landlock,lockdown,yama,integrity,bpf"|' /etc/default/grub
+# bootloader: GRUB for UEFI. 'splash' hands boot to Plymouth; the lsm=...,bpf
+# line moold needs plus the btrfs subvol (and LUKS cryptdevice) come from
+# \$GRUB_CMDLINE, computed outside the chroot.
+sed -i 's|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 rd.udev.log_level=3 nowatchdog"|' /etc/default/grub
+sed -i 's|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX="$GRUB_CMDLINE"|' /etc/default/grub
 sed -i 's|^GRUB_TIMEOUT=.*|GRUB_TIMEOUT=1|' /etc/default/grub
+# With LUKS, GRUB needs cryptodisk support enabled (the default line is shipped
+# commented out, so just append the uncommented setting). \$GRUB_CRYPT is empty
+# when encryption is off, so this is a no-op then.
+if [ -n "$GRUB_CRYPT" ]; then
+    echo "$GRUB_CRYPT" >> /etc/default/grub
+fi
 grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=Mool --recheck
 grub-mkconfig -o /boot/grub/grub.cfg
 
 # real account: set the password and unlock it (live image had it locked)
 echo "mool:$PW1" | chpasswd
 usermod -aG wheel mool 2>/dev/null || true
+# rootless Docker for the dev user (group ships with the docker package)
+usermod -aG docker mool 2>/dev/null || true
 passwd -l root 2>/dev/null || true
 
 # drop the live-only hacks
@@ -113,13 +224,61 @@ rm -f /etc/systemd/system/mool-live-unlock.service \
       /etc/systemd/system/multi-user.target.wants/mool-live-unlock.service \
       /etc/systemd/system/getty@tty1.service.d/autologin.conf
 
+# --- automatic snapshots: snapper + snap-pac + grub-btrfs ------------------
+# create-config makes the /.snapshots subvolume and a 'root' config; snap-pac
+# (its pacman hooks ship with the package) then snapshots every transaction
+# automatically, and grub-btrfs adds a "snapshots" submenu to GRUB so a broken
+# rolling-release update can be booted around and rolled back.
+snapper --no-dbus -c root create-config / 2>/dev/null || true
+sed -i 's|^TIMELINE_LIMIT_HOURLY=.*|TIMELINE_LIMIT_HOURLY="5"|' /etc/snapper/configs/root 2>/dev/null || true
+sed -i 's|^TIMELINE_LIMIT_DAILY=.*|TIMELINE_LIMIT_DAILY="7"|'  /etc/snapper/configs/root 2>/dev/null || true
+chmod 750 /.snapshots 2>/dev/null || true
+
+# --- graphical greeter: greetd + tuigreet ---------------------------------
+# Replaces the live image's tty autologin. tuigreet runs on vt1 (greetd.service
+# Conflicts=getty@tty1, so the two never fight) and launches Hyprland through a
+# tiny wrapper that only forces software GL when there is no real GPU (so an
+# installed-to-a-VM test still reaches the desktop).
+grep -q '^greeter:' /etc/passwd || \
+    useradd -r -m -d /var/lib/greetd -s /usr/bin/nologin greeter 2>/dev/null || true
+install -Dm755 /dev/stdin /usr/local/bin/mool-session <<'SESS'
+#!/bin/bash
+[ -e /dev/dri/card0 ] || export WLR_RENDERER_ALLOW_SOFTWARE=1
+exec Hyprland
+SESS
+install -Dm644 /dev/stdin /etc/greetd/config.toml <<'GREET'
+[terminal]
+vt = 1
+
+[default_session]
+command = "tuigreet --remember --time --cmd mool-session"
+user = "greeter"
+GREET
+
 # make sure the everyday services are on for the installed system
 systemctl enable NetworkManager.service bluetooth.service \
     power-profiles-daemon.service systemd-timesyncd.service moold.service 2>/dev/null || true
+# Docker + CUPS, socket-activated (matches the live image); avahi for printer
+# discovery. zram needs no enable (the generator reads zram-generator.conf).
+systemctl enable docker.socket cups.socket 2>/dev/null || true
+systemctl enable avahi-daemon.service 2>/dev/null || true
+# Re-rank pacman mirrors by speed periodically (the live mirrorlist is whatever
+# the ISO was built with); the timer also runs once shortly after first boot.
+systemctl enable reflector.timer 2>/dev/null || true
+# Weekly SSD TRIM for the installed disk (pointless on the RAM-backed live
+# image, so it is enabled here rather than baked into the ISO).
+systemctl enable fstrim.timer 2>/dev/null || true
+# Graphical login (greetd) as the boot target, plus snapshot automation.
+systemctl set-default graphical.target 2>/dev/null || true
+systemctl enable greetd.service 2>/dev/null || true
+systemctl enable grub-btrfsd.service 2>/dev/null || true
+systemctl enable snapper-timeline.timer snapper-cleanup.timer 2>/dev/null || true
 CHROOT
 
 # ---- 5. done ----------------------------------------------------------------
 sync
 umount -R /mnt 2>/dev/null || true
+[[ $ENCRYPT == yes ]] && cryptsetup close cryptroot 2>/dev/null || true
 say "Mool is installed on $DISK."
 echo "Remove the install media and reboot. Log in as 'mool' with the password you set."
+[[ $ENCRYPT == yes ]] && echo "You'll be asked for the disk passphrase at boot, before login."

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#
+# mool-pkglib -- shared package-install helpers. SOURCED, not executed, by
+# mool-stacks, mool-ides and mool-pkgs so the "install from repo or AUR,
+# bootstrapping paru once" logic lives in exactly one place.
+#
+# Source it from a sibling script (all install to the same /usr/local/bin):
+#   _LIB="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; . "$_LIB/mool-pkglib"
+
+say()  { echo -e "\n\e[36m>> $*\e[0m"; }
+warn() { echo -e "\e[33mmool: $*\e[0m" >&2; }
+die()  { echo -e "\e[31mmool: $*\e[0m" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# Bootstrap the AUR helper the first time it's needed (paru-bin = no Rust
+# compile). makepkg refuses root, so this must run from the user session.
+ensure_paru() {
+    have paru && return 0
+    [[ $EUID -ne 0 ]] || { warn "AUR packages need a normal user, not root"; return 1; }
+    say "Bootstrapping the AUR helper (paru) — one time"
+    local tmp; tmp="$(mktemp -d)"
+    git clone --depth 1 https://aur.archlinux.org/paru-bin.git "$tmp/paru" \
+        || { warn "could not clone paru-bin"; return 1; }
+    ( cd "$tmp/paru" && makepkg -si --noconfirm ) || { warn "paru build failed"; return 1; }
+    rm -rf "$tmp"
+    have paru
+}
+
+# Install repo packages (idempotent; baked stacks are a near-instant no-op).
+pac_install() {
+    [[ $# -ge 1 ]] || return 0
+    sudo pacman -S --needed --noconfirm "$@"
+}
+
+# Install AUR packages, bootstrapping paru if necessary.
+aur_install() {
+    [[ $# -ge 1 ]] || return 0
+    ensure_paru || { warn "skipping AUR packages (paru unavailable): $*"; return 1; }
+    paru -S --needed --noconfirm "$@"
+}

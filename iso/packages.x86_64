@@ -8,13 +8,21 @@ linux-firmware
 linux-headers
 mkinitcpio
 mkinitcpio-archiso
+plymouth
 polkit
 sudo
+zram-generator
 # -- networking -------------------------------------------------------------
 iwd
 networkmanager
 openssh
+reflector
 wpa_supplicant
+# -- printing (driverless via CUPS + avahi DNS-SD discovery) ----------------
+avahi
+cups
+cups-pdf
+system-config-printer
 # -- graphics drivers (Mesa + Vulkan, AMD/Intel; nouveau via mesa) ----------
 intel-media-driver
 libva-mesa-driver
@@ -48,7 +56,16 @@ ntfs-3g
 parted
 # -- install-to-disk tooling (mool-install) ---------------------------------
 arch-install-scripts
+cryptsetup
 efibootmgr
+# -- btrfs snapshots + rollback (mool-install configures these) -------------
+grub-btrfs
+inotify-tools
+snap-pac
+snapper
+# -- graphical login greeter (installed system; live keeps autologin) -------
+greetd
+greetd-tuigreet
 # -- hardware introspection -------------------------------------------------
 pciutils
 usbutils
@@ -64,6 +81,38 @@ git
 python
 python-pip
 sqlite
+# -- development: build toolchain (base-devel = gcc/make/autotools/pkgconf) --
+base-devel
+ccache
+cmake
+gdb
+git-lfs
+github-cli
+lldb
+meson
+ninja
+# -- development: language runtimes -----------------------------------------
+go
+jdk-openjdk
+nodejs
+npm
+python-pipx
+python-virtualenv
+rust
+# -- development: editor + containers ---------------------------------------
+code
+docker
+docker-buildx
+docker-compose
+# -- development: CLI workflow ----------------------------------------------
+bat
+fd
+fzf
+ripgrep
+tmux
+# -- desktop media (open videos + PDFs natively) ----------------------------
+evince
+mpv
 # -- visual layer (Phase 4) -------------------------------------------------
 foot
 hypridle
@@ -112,6 +161,7 @@ less
 man-db
 man-pages
 nano
+pacman-contrib
 rsync
 tree
 unzip

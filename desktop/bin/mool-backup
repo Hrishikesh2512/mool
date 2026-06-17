@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#
+# mool-backup -- take a named snapshot you can roll back to.
+#
+# Mool installs onto btrfs with snapper, and snap-pac already snapshots every
+# pacman transaction automatically. This covers the other case: "I'm about to
+# change something risky by hand -- give me a labelled point to return to."
+# It's a one-word front door to `snapper create` so nobody has to learn snapper.
+#
+# Rollback itself stays in snapper / the GRUB snapshots submenu (and, later, the
+# graphical restore button); this script only creates the marker.
+set -euo pipefail
+
+die() { echo -e "\e[31mmool backup: $*\e[0m" >&2; exit 1; }
+
+have() { command -v "$1" >/dev/null 2>&1; }
+SUDO=""; [[ $EUID -eq 0 ]] || SUDO="sudo"
+
+DESC="${*:-manual backup}"
+STAMP="$(date '+%Y-%m-%d %H:%M')"
+
+have snapper || die "snapper is not installed (snapshots are available after installing Mool to disk)."
+if ! snapper list-configs 2>/dev/null | grep -q '^root'; then
+    die "no 'root' snapper config -- snapshots are set up when you install Mool to disk (you're likely on the live image)."
+fi
+
+echo -e "\e[36m>> Creating snapshot:\e[0m mool: $DESC ($STAMP)"
+num="$($SUDO snapper -c root create --print-number -d "mool: $DESC ($STAMP)")"
+echo -e "\e[32mDone.\e[0m Snapshot #$num created."
+echo "  List:    snapper -c root list"
+echo "  Roll back from the GRUB \"snapshots\" submenu at boot, or: snapper -c root rollback $num"

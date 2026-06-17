@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+#
+# mool-monitor -- the System Monitor: one custom dashboard for the six things a
+# developer glances at -- CPU, RAM, GPU, Network, Docker, Battery -- instead of
+# four separate tools. Launched from Settings (or `mool monitor`); it opens in a
+# terminal and refreshes in place. Ctrl-C to quit.
+#
+# Pure /proc + /sys + a couple of optional CLIs (nvidia-smi, docker), so it has
+# no dependencies of its own and degrades gracefully when a source is absent.
+set -uo pipefail
+
+# Launched without a terminal? Re-exec inside foot so it has somewhere to draw.
+if [[ "${1:-}" != "--run" ]]; then
+    exec foot -e "$(readlink -f "$0")" --run
+fi
+
+C_HDR=$'\e[1;36m'; C_LBL=$'\e[36m'; C_OK=$'\e[32m'; C_WARN=$'\e[33m'; C_OFF=$'\e[0m'
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# A 20-cell filled bar for a 0..100 percentage.
+bar() {
+    local pct="${1%.*}" width=20 i fill
+    (( pct < 0 )) && pct=0; (( pct > 100 )) && pct=100
+    fill=$(( pct * width / 100 ))
+    printf '['
+    for ((i=0;i<width;i++)); do (( i<fill )) && printf '█' || printf ' '; done
+    printf '] %3d%%' "$pct"
+}
+
+# CPU busy% over the sample interval, from two /proc/stat reads.
+read_cpu() { read -r _ a b c d _ < /proc/stat; echo "$((a+b+c)) $((a+b+c+d))"; }
+prev_cpu=($(read_cpu))
+
+# Network rx/tx totals (bytes) across all non-loopback interfaces.
+read_net() {
+    awk -F'[: ]+' '/:/ && $1!~/lo/ {rx+=$3; tx+=$11} END{print rx" "tx}' /proc/net/dev
+}
+prev_net=($(read_net))
+
+dashboard() {
+    printf '\e[H\e[2J'        # home + clear
+    echo "${C_HDR}  Mool System Monitor${C_OFF}   $(date '+%a %H:%M:%S')   ${C_LBL}Ctrl-C to quit${C_OFF}"
+    echo "  ────────────────────────────────────────────────────────"
+
+    # --- CPU (busy% over the interval) + load + temp ---------------------
+    local cur=($(read_cpu)) busy total dcpu
+    dcpu=$(( cur[1]-prev_cpu[1] )); (( dcpu==0 )) && dcpu=1
+    busy=$(( 100 * (cur[0]-prev_cpu[0]) / dcpu ))
+    prev_cpu=("${cur[@]}")
+    local load; load="$(cut -d' ' -f1-3 /proc/loadavg)"
+    printf "  ${C_LBL}%-8s${C_OFF} %s   load %s\n" "CPU" "$(bar "$busy")" "$load"
+
+    # --- RAM -------------------------------------------------------------
+    local memt mema memused mempct
+    memt=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+    mema=$(awk '/MemAvailable/{print $2}' /proc/meminfo)
+    memused=$(( memt-mema )); mempct=$(( 100*memused/memt ))
+    printf "  ${C_LBL}%-8s${C_OFF} %s   %d / %d MiB\n" "RAM" "$(bar "$mempct")" \
+        "$((memused/1024))" "$((memt/1024))"
+
+    # --- GPU (NVIDIA via nvidia-smi; AMD via sysfs; else integrated) -----
+    local gpu="integrated / n/a"
+    if have nvidia-smi; then
+        gpu="$(nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total \
+              --format=csv,noheader,nounits 2>/dev/null | awk -F', ' \
+              '{printf "%s%% util, %d/%d MiB", $1,$2,$3}')"
+    elif [[ -r /sys/class/drm/card0/device/gpu_busy_percent ]]; then
+        gpu="$(cat /sys/class/drm/card0/device/gpu_busy_percent)% util (AMD)"
+    fi
+    printf "  ${C_LBL}%-8s${C_OFF} %s\n" "GPU" "$gpu"
+
+    # --- Network (rates over the interval) -------------------------------
+    local now=($(read_net)) drx dtx
+    drx=$(( (now[0]-prev_net[0])/1024/2 )); dtx=$(( (now[1]-prev_net[1])/1024/2 ))
+    prev_net=("${now[@]}")
+    printf "  ${C_LBL}%-8s${C_OFF} ↓ %5d KiB/s   ↑ %5d KiB/s\n" "Network" "$drx" "$dtx"
+
+    # --- Docker ----------------------------------------------------------
+    if have docker && docker info >/dev/null 2>&1; then
+        local names n
+        names="$(docker ps --format '{{.Names}}' 2>/dev/null | paste -sd', ' -)"
+        n="$(docker ps -q 2>/dev/null | wc -l)"
+        printf "  ${C_LBL}%-8s${C_OFF} ${C_OK}%s running${C_OFF}%s\n" "Docker" "$n" \
+            "${names:+  ($names)}"
+    else
+        printf "  ${C_LBL}%-8s${C_OFF} not running\n" "Docker"
+    fi
+
+    # --- Battery ---------------------------------------------------------
+    local bat="AC / no battery" b
+    b="$(echo /sys/class/power_supply/BAT* 2>/dev/null | awk '{print $1}')"
+    if [[ -r "$b/capacity" ]]; then
+        bat="$(cat "$b/capacity")%  $(cat "$b/status" 2>/dev/null)"
+    fi
+    printf "  ${C_LBL}%-8s${C_OFF} %s\n" "Battery" "$bat"
+}
+
+# Two /proc reads a sample apart give the rates; loop until Ctrl-C.
+trap 'printf "\e[?25h\n"; exit 0' INT TERM
+printf '\e[?25l'                              # hide cursor
+while :; do dashboard; sleep 2; done

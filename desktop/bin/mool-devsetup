@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""
+mool-devsetup -- the first-boot "pick your stacks" wizard.
+
+Mool's promise is that a developer never touches setup: choose your languages
+and everything installs itself. This is where that choice happens -- a graphical
+checklist shown once on first boot (exec-once'd from hyprland.conf, gated by a
+stamp like mool-welcome), which then hands the selection to `mool-stacks install`
+running in a visible terminal so the user can watch progress and authenticate
+the one sudo prompt.
+
+The catalog lives in mool-stacks (single source of truth); this only renders it.
+If the disk installer captured a pick (/var/lib/mool/devstacks), those boxes are
+pre-checked so an install-time choice carries through to first boot.
+
+Re-runnable from a terminal with `mool-devsetup --force` (or `mool stacks`).
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+STATE = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+STAMP = STATE / "mool" / "devsetup-done"
+PRESEED = Path("/var/lib/mool/devstacks")   # written by mool-install (optional)
+
+
+def catalog():
+    """[(id, description)] from mool-stacks, the single source of truth."""
+    try:
+        out = subprocess.run(["mool-stacks", "list"], capture_output=True,
+                             text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    rows = []
+    for line in out.splitlines():
+        if "\t" in line:
+            sid, desc = line.split("\t", 1)
+            rows.append((sid.strip(), desc.strip()))
+    return rows
+
+
+def preseeded():
+    """Stack ids the disk installer recorded, to pre-check them."""
+    try:
+        return set(PRESEED.read_text().split())
+    except OSError:
+        return set()
+
+
+def mark_done():
+    try:
+        STAMP.parent.mkdir(parents=True, exist_ok=True)
+        STAMP.write_text("shown\n")
+    except OSError:
+        pass
+
+
+def chain_git_setup():
+    """First-boot OOBE flow: stacks, then the GitHub wizard (self-gated)."""
+    if shutil.which("mool-git-setup"):
+        subprocess.Popen(["mool-git-setup"], start_new_session=True)
+
+
+def run_wizard():
+    if not shutil.which("zenity") or not shutil.which("mool-stacks"):
+        return                            # can't show it; nothing to install
+
+    rows = catalog()
+    if not rows:
+        return
+    pre = preseeded()
+
+    # zenity --checklist wants flat triples: <checked> <id> <description>.
+    args = ["zenity", "--list", "--checklist", "--width", "640", "--height", "460",
+            "--title", "Mool — Developer setup",
+            "--text", "Choose the stacks to install. You can change this later "
+                      "with <tt>mool stacks</tt>.",
+            "--column", "Install", "--column", "id", "--column", "Stack",
+            "--hide-column", "2", "--print-column", "2"]
+    for sid, desc in rows:
+        args += ["TRUE" if sid in pre else "FALSE", sid, desc]
+
+    res = subprocess.run(args, capture_output=True, text=True)
+    if res.returncode != 0:               # cancelled -> nothing to install
+        return
+
+    chosen = [s for s in res.stdout.strip().replace("|", " ").split() if s]
+    if not chosen:
+        return
+
+    # Install in a visible terminal: progress is long and needs the sudo prompt.
+    inner = ("echo 'Installing: %s'; echo; mool-stacks install %s; echo; "
+             "read -rp 'Done. Press Enter to close. '" %
+             (" ".join(chosen), " ".join(chosen)))
+    subprocess.run(["foot", "-e", "bash", "-lc", inner])
+
+
+def main():
+    force = "--force" in sys.argv[1:]
+    if STAMP.exists() and not force:
+        return 0
+    run_wizard()
+    mark_done()
+    if not force:                         # first boot: continue into Git setup
+        chain_git_setup()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

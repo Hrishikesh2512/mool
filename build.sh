@@ -46,7 +46,12 @@ cp "$REPO"/moold/mool_enricher.py "$REPO"/moold/mool_sensor.bpf.c \
 cp -r "$REPO/moold/testdata" "$AIR/usr/lib/mool/moold/"
 
 for s in mool-hud mool-router mool-status mool-launch mool-keys mool-power \
-         mool-osd mool-settings mool-wallpaper mool-persist mool-firstboot-tz; do
+         mool-osd mool-settings mool-wallpaper mool-wifi mool-showdesktop \
+         mool-minimize mool-minimized mool-persist mool-firstboot-tz \
+         mool-welcome mool-update mool-updates \
+         mool mool-new mool-doctor mool-clean mool-backup mool-ai \
+         mool-stacks mool-devsetup mool-pkglib mool-ides mool-pkgs mool-monitor \
+         mool-git-setup mool-snapshots; do
     install -Dm755 "$REPO/desktop/bin/$s" "$AIR/usr/local/bin/$s"
 done
 install -Dm755 "$REPO/installer/mool-install" "$AIR/usr/local/bin/mool-install"
@@ -64,6 +69,10 @@ install -Dm644 "$REPO/desktop/waybar/style.css" \
         "$AIR/home/mool/.config/waybar/style.css"
 install -Dm644 "$REPO/desktop/wofi/style.css" \
         "$AIR/home/mool/.config/wofi/style.css"
+
+# foot terminal: plain Ctrl+V paste + touchpad-friendly defaults.
+install -Dm644 "$REPO/desktop/foot/foot.ini" \
+        "$AIR/home/mool/.config/foot/foot.ini"
 
 # swaync: notification center + Fedora-grade quick-settings control center.
 install -Dm644 "$REPO/desktop/swaync/config.json" \
@@ -84,6 +93,9 @@ install -Dm644 "$REPO/desktop/gtk/settings.ini" \
         "$AIR/home/mool/.config/gtk-4.0/settings.ini"
 install -Dm644 "$REPO/desktop/gtk/user-dirs.dirs" \
         "$AIR/home/mool/.config/user-dirs.dirs"
+# Default app associations (PDF -> evince, video -> mpv, web -> firefox).
+install -Dm644 "$REPO/desktop/mimeapps.list" \
+        "$AIR/home/mool/.config/mimeapps.list"
 for d in Desktop Downloads Documents Music Pictures Videos; do
     install -d -m755 "$AIR/home/mool/$d"
 done
@@ -116,6 +128,7 @@ ln -sf /usr/share/zoneinfo/UTC "$AIR/etc/localtime"
 
 say "[3/6] unit enablement (presets document intent; wants-links make the live boot real)"
 mkdir -p "$AIR/etc/systemd/system/multi-user.target.wants" \
+         "$AIR/etc/systemd/system/sockets.target.wants" \
          "$AIR/etc/systemd/user/sockets.target.wants"
 ln -sf ../moold.service \
    "$AIR/etc/systemd/system/multi-user.target.wants/moold.service"
@@ -133,6 +146,17 @@ ln -sf ../mool-firstboot-tz.service \
    "$AIR/etc/systemd/system/multi-user.target.wants/mool-firstboot-tz.service"
 ln -sf /usr/lib/systemd/system/systemd-timesyncd.service \
    "$AIR/etc/systemd/system/multi-user.target.wants/systemd-timesyncd.service"
+# Printing: avahi advertises/discovers DNS-SD printers; CUPS is socket-
+# activated so the daemon only starts on first print/admin access.
+ln -sf /usr/lib/systemd/system/avahi-daemon.service \
+   "$AIR/etc/systemd/system/multi-user.target.wants/avahi-daemon.service"
+ln -sf /usr/lib/systemd/system/cups.socket \
+   "$AIR/etc/systemd/system/sockets.target.wants/cups.socket"
+# Docker, socket-activated so the daemon only spins up on first use (near-zero
+# idle cost on the live image). Group membership for rootless use is granted on
+# the installed system by mool-install; live users run it via sudo.
+ln -sf /usr/lib/systemd/system/docker.socket \
+   "$AIR/etc/systemd/system/sockets.target.wants/docker.socket"
 ln -sf ../mool-intentd.socket \
    "$AIR/etc/systemd/user/sockets.target.wants/mool-intentd.socket"
 

@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""
+mool-wifi -- scan for Wi-Fi networks and connect, from a frosted wofi list.
+
+nm-connection-editor only edits *saved* connections; it never shows the
+networks in the air, so on a laptop with no prior profile it looks like
+"there is no Wi-Fi here". This is the missing piece: it asks NetworkManager
+to rescan, lists the live SSIDs (signal + a lock for secured ones), and on a
+pick either activates a known connection or prompts for the passphrase and
+joins. Wired-only machines (and VMs) simply report no Wi-Fi device.
+"""
+
+import subprocess
+import sys
+
+
+def nmcli(*args, check=False):
+    return subprocess.run(["nmcli", *args], capture_output=True, text=True,
+                          check=check)
+
+
+def notify(msg):
+    subprocess.run(["notify-send", "--app-name=mool", "Wi-Fi", msg])
+
+
+def has_wifi():
+    out = nmcli("-t", "-f", "TYPE", "device").stdout
+    return any(line.strip() == "wifi" for line in out.splitlines())
+
+
+def wifi_enabled():
+    return nmcli("radio", "wifi").stdout.strip() == "enabled"
+
+
+def scan_list():
+    """Return [(ssid, signal, secured, active)] for the strongest unique SSIDs."""
+    nmcli("device", "wifi", "rescan")  # best-effort; ignore the (often) error
+    out = nmcli("-t", "-f", "ACTIVE,SSID,SIGNAL,SECURITY",
+                "device", "wifi", "list").stdout
+    seen, rows = {}, []
+    for line in out.splitlines():
+        # fields are colon-separated; SSIDs may contain escaped colons (\:)
+        parts = line.replace("\\:", "\x00").split(":")
+        if len(parts) < 4:
+            continue
+        active, ssid, signal, security = (p.replace("\x00", ":") for p in
+                                          (parts[0], parts[1], parts[2],
+                                           ":".join(parts[3:])))
+        if not ssid:
+            continue
+        try:
+            sig = int(signal)
+        except ValueError:
+            sig = 0
+        # keep the strongest sighting of each SSID
+        if ssid in seen and sig <= seen[ssid]:
+            continue
+        seen[ssid] = sig
+        rows.append((ssid, sig, security not in ("", "--"), active == "yes"))
+    rows.sort(key=lambda r: (not r[3], -r[1]))  # active first, then strongest
+    return rows
+
+
+def wofi(prompt, items, password=False):
+    argv = ["wofi", "--dmenu", "--prompt", prompt, "--lines", "10",
+            "--width", "520", "--location", "center", "--cache-file",
+            "/dev/null", "--insensitive"]
+    if password:
+        argv += ["--password"]
+    out = subprocess.run(argv, input="\n".join(items), capture_output=True,
+                         text=True)
+    return out.stdout.strip()
+
+
+def saved_connection(ssid):
+    out = nmcli("-t", "-f", "NAME", "connection", "show").stdout
+    return ssid in out.splitlines()
+
+
+def main():
+    if not has_wifi():
+        notify("No Wi-Fi adapter found (wired only)")
+        return 0
+    if not wifi_enabled():
+        if wofi("Wi-Fi is off", ["Turn Wi-Fi on", "Cancel"]) == "Turn Wi-Fi on":
+            nmcli("radio", "wifi", "on")
+        else:
+            return 0
+
+    rows = scan_list()
+    if not rows:
+        notify("No networks found")
+        return 0
+
+    labels = {}
+    for ssid, sig, secured, active in rows:
+        bars = "▂▄▆█"[: max(1, min(4, sig // 25 + 1))]
+        lock = "🔒" if secured else "  "
+        dot = "● " if active else "  "
+        labels[f"{dot}{lock} {bars:<4} {ssid}"] = (ssid, secured)
+
+    choice = wofi("wifi", list(labels))
+    if not choice or choice not in labels:
+        return 0
+    ssid, secured = labels[choice]
+
+    if saved_connection(ssid):
+        r = nmcli("connection", "up", ssid)
+    elif secured:
+        pw = wofi(f"password for {ssid}", [], password=True)
+        if not pw:
+            return 0
+        r = nmcli("device", "wifi", "connect", ssid, "password", pw)
+    else:
+        r = nmcli("device", "wifi", "connect", ssid)
+
+    notify(f"Connected to {ssid}" if r.returncode == 0
+           else f"Could not connect to {ssid}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

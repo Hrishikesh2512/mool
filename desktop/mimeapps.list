@@ -1,0 +1,25 @@
+# Mool default applications -- install as ~/.config/mimeapps.list
+#
+# Without these, double-clicking a PDF or a video in Thunar has no registered
+# handler and silently does nothing. Map the common document/media types onto
+# the apps the image ships (evince for PDF, mpv for video/audio, Firefox for
+# web/HTML, mousepad for plain text).
+[Default Applications]
+application/pdf=org.gnome.Evince.desktop
+
+video/mp4=mpv.desktop
+video/x-matroska=mpv.desktop
+video/webm=mpv.desktop
+video/quicktime=mpv.desktop
+video/x-msvideo=mpv.desktop
+video/mpeg=mpv.desktop
+audio/mpeg=mpv.desktop
+audio/flac=mpv.desktop
+audio/x-wav=mpv.desktop
+audio/ogg=mpv.desktop
+
+text/html=firefox.desktop
+x-scheme-handler/http=firefox.desktop
+x-scheme-handler/https=firefox.desktop
+
+text/plain=org.xfce.mousepad.desktop

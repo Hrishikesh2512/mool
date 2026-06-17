@@ -26,7 +26,7 @@
 
     "modules-left": ["hyprland/workspaces", "hyprland/window"],
     "modules-center": ["custom/mool"],
-    "modules-right": ["cpu", "memory", "network", "bluetooth", "pulseaudio", "battery", "clock"],
+    "modules-right": ["custom/updates", "cpu", "memory", "network", "bluetooth", "pulseaudio", "battery", "clock"],
 
     "custom/mool": {
       // mool-status asks intentd for `status` over its unix socket and
@@ -56,6 +56,15 @@
       "separate-outputs": true
     },
 
+    "custom/updates": {
+      // Rolling-release update count (mool-updates via checkupdates). Blank when
+      // up to date; click runs the upgrade (mool-update) in a terminal.
+      "exec": "mool-updates",
+      "return-type": "json",
+      "interval": 1800,
+      "on-click": "mool-update",
+      "tooltip": true
+    },
     "cpu":     { "format": "cpu {usage}%", "interval": 5 },
     "memory":  { "format": "mem {percentage}%", "interval": 5 },
     "network": {
@@ -64,9 +73,10 @@
       "format-disconnected": "offline",
       "tooltip-format": "{ifname} {ipaddr}",
       "tooltip-format-wifi": "{essid} ({signalStrength}%)\n{ipaddr}",
-      // Fedora-grade GUI on click (Phase 2 adds network-manager-applet);
-      // falls back to the TUI on middle-click.
-      "on-click": "nm-connection-editor",
+      // left-click: scan & join a Wi-Fi network (mool-wifi). Right-click opens
+      // the advanced connection editor; middle-click drops to the TUI.
+      "on-click": "mool-wifi",
+      "on-click-right": "nm-connection-editor",
       "on-click-middle": "foot -e nmtui"
     },
     "bluetooth": {

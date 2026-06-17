@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""
+mool-welcome -- the first-run tour (exec-once'd from hyprland.conf, gated by a
+stamp so it appears once per fresh home, then never again).
+
+Mool's whole premise -- you state an *intent* and the desktop arranges itself
+around it -- is invisible until someone tells you the grammar. This is that
+30-second introduction: the intent HUD, the trackpad gestures and the keys
+worth knowing, shown the first time the desktop comes up. Skippable at any
+step; the stamp is written either way so it never nags.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+STATE = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+STAMP = STATE / "mool" / "welcome-done"
+
+# (title, ok-label, Pango-markup body). zenity --info renders Pango markup.
+PAGES = [
+    ("Welcome to Mool", "Next →",
+     "<b>Welcome to Mool</b>\n\n"
+     "Mool is a <i>semantic intent</i> desktop. Instead of juggling windows, "
+     "you tell it what you're trying to <i>do</i> — and it builds the "
+     "workspace around that.\n\nTake 30 seconds to see how."),
+    ("The intent HUD", "Next →",
+     "Press <b>Super + Space</b> and say what you're doing:\n\n"
+     "        <tt>start tax-filing</tt>\n"
+     "        <tt>resume the budget</tt>\n\n"
+     "Mool opens a named workspace with a scoped terminal and the right apps "
+     "— and remembers it, so <b>resume</b> later drops you back exactly "
+     "where you left off."),
+    ("Trackpad gestures", "Next →",
+     "  •  <b>3 fingers down</b>  —  minimize all windows\n"
+     "  •  <b>3 fingers up</b>  —  bring them all back\n"
+     "  •  <b>3 / 4 fingers left–right</b>  —  switch workspaces\n"
+     "  •  <b>4 fingers pinch in</b>  —  app launcher\n"
+     "  •  <b>4 fingers pinch out</b>  —  show the desktop"),
+    ("Keys worth knowing", "Done",
+     "  •  <b>Super + A</b>  —  app launcher &amp; web search\n"
+     "  •  <b>Super + Return</b>  —  terminal\n"
+     "  •  <b>Super + E</b> files   <b>Super + B</b> browser\n"
+     "  •  <b>Super + ,</b>  —  settings\n"
+     "  •  <b>Super + /</b>  —  the full keyboard cheatsheet"),
+]
+
+
+def zenity(args):
+    return subprocess.run(["zenity", *args]).returncode
+
+
+def mark_done():
+    try:
+        STAMP.parent.mkdir(parents=True, exist_ok=True)
+        STAMP.write_text("shown\n")
+    except OSError:
+        pass
+
+
+def main():
+    if STAMP.exists():
+        return 0
+    if not shutil.which("zenity"):
+        mark_done()                       # can't show it; don't retry forever
+        return 0
+
+    for title, ok, body in PAGES:
+        rc = zenity(["--info", "--title", title, "--width", "520",
+                     "--ok-label", ok, "--text", body])
+        if rc != 0:                       # closed/cancelled -> skip the rest
+            break
+
+    # Offer the full cheatsheet as a natural next step.
+    if shutil.which("mool-keys"):
+        rc = zenity(["--question", "--title", "Mool", "--width", "440",
+                     "--ok-label", "Open cheatsheet", "--cancel-label", "Not now",
+                     "--text", "That's the gist. Open the full keyboard "
+                               "cheatsheet now?"])
+        if rc == 0:
+            subprocess.Popen(["mool-keys"], start_new_session=True)
+
+    mark_done()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

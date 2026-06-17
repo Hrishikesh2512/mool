@@ -13,7 +13,7 @@ wofi list, then:
     (and, with the Phase 3 persistent home, survives a power-off).
 """
 
-import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +22,9 @@ BUNDLED = Path("/usr/share/backgrounds/mool")
 USER = Path.home() / "Pictures" / "Wallpapers"
 STATE = Path.home() / ".config" / "mool" / "wallpaper"
 EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+
+# Sentinel row that opens a file picker so any image on disk can be chosen.
+BROWSE = "Browse for an image…"
 
 WOFI = ["wofi", "--dmenu", "--prompt", "wallpaper", "--lines", "10",
         "--width", "560", "--location", "center", "--cache-file", "/dev/null",
@@ -54,17 +57,43 @@ def persist(path):
     STATE.write_text(path + "\n", encoding="utf-8")
 
 
+def browse():
+    """Open a file picker; copy the chosen image into ~/Pictures/Wallpapers
+    so the pick is stable (an image on a USB stick would vanish on unplug)
+    and returns for next time. Returns the stored path, or None if cancelled."""
+    picker = ["zenity", "--file-selection", "--title", "Choose a wallpaper",
+              "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.bmp"]
+    src = subprocess.run(picker, capture_output=True, text=True).stdout.strip()
+    if not src:
+        return None
+    src = Path(src)
+    if src.suffix.lower() not in EXTS or not src.is_file():
+        subprocess.run(["notify-send", "--app-name=mool", "Wallpaper",
+                        "That file is not a supported image"])
+        return None
+    USER.mkdir(parents=True, exist_ok=True)
+    dest = USER / src.name
+    if src.resolve() != dest.resolve():
+        shutil.copy2(src, dest)
+    return str(dest)
+
+
 def main():
     items = candidates()
-    if not items:
-        subprocess.run(["notify-send", "--app-name=mool",
-                        "Wallpaper", "No images found"])
-        return 1
-    choice = subprocess.run(WOFI, input="\n".join(items),
+    # Browse is always offered, even with no bundled/saved images.
+    menu = list(items) + [BROWSE]
+    choice = subprocess.run(WOFI, input="\n".join(menu),
                             capture_output=True, text=True).stdout.strip()
-    if not choice or choice not in items:
+    if not choice:
         return 0
-    path = items[choice]
+    if choice == BROWSE:
+        path = browse()
+        if not path:
+            return 0
+    elif choice in items:
+        path = items[choice]
+    else:
+        return 0
     apply(path)
     persist(path)
     return 0
