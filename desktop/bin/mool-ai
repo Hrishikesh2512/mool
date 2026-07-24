@@ -12,14 +12,14 @@
 #     somecmd 2>&1 | mool ai error             explain why a command failed
 #     mool ai error -- somecmd --flags         run a command and explain its error
 #
-# Ollama is a heavy/optional component (hybrid delivery: not baked into the base
-# image), so if it's missing this offers to install it rather than failing.
+# This is a thin frontend: all the Ollama plumbing (install, daemon, model pull,
+# prompting) lives in mool-ailib, which the shell error hook and future
+# AI-powered centers share too. Ollama is a heavy/optional component (hybrid
+# delivery: not baked into the base image), so ai_ensure offers to install it
+# rather than failing.
 set -euo pipefail
 
-say()  { echo -e "\e[36m>> $*\e[0m"; }
-have() { command -v "$1" >/dev/null 2>&1; }
-
-MODEL="${MOOL_AI_MODEL:-${OLLAMA_MODEL:-llama3.2}}"
+_LIB="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; . "$_LIB/mool-ailib"
 
 usage() {
     cat <<'EOF'
@@ -35,37 +35,6 @@ Set MOOL_AI_MODEL to pick a model (default: llama3.2).
 EOF
 }
 
-# Offer to provision Ollama + a model on a box that doesn't have it yet.
-install_ollama() {
-    echo -e "\e[33mLocal AI (Ollama) is not installed.\e[0m"
-    read -rp "Install it now? [y/N]: " a; [[ $a =~ ^[Yy] ]] || exit 1
-    if pacman -Si ollama >/dev/null 2>&1; then
-        sudo pacman -S --needed --noconfirm ollama
-    elif have paru; then
-        paru -S --needed --noconfirm ollama
-    else
-        echo "Could not find ollama in the repos and paru is not installed." >&2
-        echo "Install an AUR helper (paru) or ollama manually, then retry." >&2
-        exit 1
-    fi
-    sudo systemctl enable --now ollama.service 2>/dev/null || true
-    say "Pulling model: $MODEL (one-time download)"
-    ollama pull "$MODEL"
-}
-
-# Send a prompt to the model and stream the reply.
-run_model() {
-    local prompt="$1"
-    have ollama || install_ollama
-    # Make sure the daemon is up (socket/service may be lazy on a fresh install).
-    ollama list >/dev/null 2>&1 || { sudo systemctl start ollama.service 2>/dev/null || true; }
-    # Pull the model on first use if it isn't present yet.
-    if ! ollama list 2>/dev/null | awk '{print $1}' | grep -q "^${MODEL}\(:\| \|$\)"; then
-        say "Fetching model $MODEL (one-time)"; ollama pull "$MODEL"
-    fi
-    printf '%s\n' "$prompt" | ollama run "$MODEL"
-}
-
 [[ $# -ge 1 ]] || { usage; exit 0; }
 case "$1" in -h|--help|help) usage; exit 0 ;; esac
 
@@ -75,7 +44,7 @@ case "$sub" in
         shift
         file="${1:-}"
         [[ -n $file && -f $file ]] || { echo "mool ai explain: need a readable file" >&2; exit 1; }
-        run_model "Explain what this file does, concisely, for a developer. \
+        ai_run "Explain what this file does, concisely, for a developer. \
 File: $file"$'\n\n'"$(cat "$file")"
         ;;
     error)
@@ -84,7 +53,7 @@ File: $file"$'\n\n'"$(cat "$file")"
             shift
             [[ $# -ge 1 ]] || { echo "mool ai error -- : need a command" >&2; exit 1; }
             out="$("$@" 2>&1)" && { echo "Command succeeded (exit 0); nothing to explain."; echo "$out"; exit 0; }
-            run_model "This shell command failed. Explain the error in plain terms \
+            ai_run "This shell command failed. Explain the error in plain terms \
 and give the fix.
 Command: $*
 Output:
@@ -93,7 +62,7 @@ $out"
             # Read the error text from stdin (piped).
             [[ ! -t 0 ]] || { echo "mool ai error: pipe error output in, or use '-- <command>'" >&2; exit 1; }
             out="$(cat)"
-            run_model "Explain this error output and how to fix it, concisely:
+            ai_run "Explain this error output and how to fix it, concisely:
 $out"
         fi
         ;;
@@ -101,6 +70,6 @@ $out"
         # Anything else is a free-form question. Fold in piped stdin as context.
         q="$*"
         if [[ ! -t 0 ]]; then q="$q"$'\n\nContext:\n'"$(cat)"; fi
-        run_model "$q"
+        ai_run "$q"
         ;;
 esac

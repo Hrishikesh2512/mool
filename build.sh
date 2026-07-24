@@ -59,17 +59,32 @@ for s in mool-hud mool-router mool-status mool-launch mool-keys mool-power \
          mool-osd mool-settings mool-wallpaper mool-wifi mool-showdesktop \
          mool-minimize mool-minimized mool-persist mool-firstboot-tz \
          mool-welcome mool-update mool-updates \
-         mool mool-new mool-doctor mool-clean mool-backup mool-ai \
+         mool mool-new mool-doctor mool-clean mool-backup mool-ai mool-ailib \
          mool-stacks mool-devsetup mool-pkglib mool-ides mool-pkgs mool-monitor \
          mool-git-setup mool-snapshots; do
     install -Dm755 "$REPO/desktop/bin/$s" "$AIR/usr/local/bin/$s"
 done
+
+# Ambient local-AI shell layer (wtf / unknown-command helper). Sourced by login
+# shells here and by interactive foot terminals via ~/.bashrc (in airootfs).
+install -Dm644 "$REPO/desktop/etc/profile.d/mool-ai.sh" \
+        "$AIR/etc/profile.d/mool-ai.sh"
 install -Dm755 "$REPO/installer/mool-install" "$AIR/usr/local/bin/mool-install"
 cat > "$AIR/usr/local/bin/intentd" <<'EOF'
 #!/bin/bash
 exec /usr/lib/mool/venv/bin/python /usr/lib/mool/intentd/intentd.py "$@"
 EOF
 chmod 755 "$AIR/usr/local/bin/intentd"
+
+# archiso bakes squashfs perms from profiledef.sh's file_permissions, NOT from
+# the staged mode -- any /usr/local/bin file missing there ends up 0644 and
+# "Permission denied" on the booted ISO. This guard makes that drift a build
+# failure instead of a runtime surprise (the bug that kept biting the mool* CLI).
+for f in "$AIR"/usr/local/bin/*; do
+    b="$(basename "$f")"
+    grep -q "\"/usr/local/bin/$b\"\]=" "$WORK/profile/profiledef.sh" \
+        || die "profiledef.sh has no file_permissions entry for /usr/local/bin/$b (would boot as 0644)"
+done
 
 install -Dm644 "$REPO/desktop/hyprland.conf" \
         "$AIR/home/mool/.config/hypr/hyprland.conf"

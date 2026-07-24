@@ -32,13 +32,13 @@ Usage: mool <command> [args]
 Commands:
   new <type> [name]   Scaffold a project (cpp, python, react, flask, fastapi, go, rust)
   stacks [install …]  List or install developer stacks (C/C++, Python, AI/ML, …)
-  ides                IDE Center — one-click editor/IDE installs
-  pkgs [search]       Package Center — search & install software (repo + AUR)
+  ides                IDE Center - one-click editor/IDE installs
+  pkgs [search]       Package Center - search & install software (repo + AUR)
   monitor             System Monitor dashboard (CPU/RAM/GPU/Net/Docker/Battery)
   git-setup           Configure Git identity, SSH key and GitHub login
   restore             Restore (roll back to) a previous snapshot
   update              Upgrade the system (pacman -Syu, plus AUR if paru is installed)
-  doctor              Check system health and suggest fixes
+  doctor [--explain]  Check system health (--explain: AI walkthrough of issues)
   clean               Reclaim disk space (package caches, orphans, journal)
   backup [desc]       Take a named snapshot you can roll back to
   ai [prompt]         Ask the local AI assistant (explain, error, or a question)

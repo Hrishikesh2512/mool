@@ -3,10 +3,14 @@
 mool-hud -- the Mool HUD launcher (bind to Super+Space).
 
 Opens wofi in dmenu mode pre-populated with the most recent activity span
-per task (straight from spans.db, read-only). Three input behaviors:
+per task (straight from spans.db, read-only). Input behaviors:
 
   * pick a listed span        -> resume it (the span's own digest is used
                                  as the vector query: an exact-ish match)
+  * type "> do something"     -> natural-language command bar: a local model
+                                 turns the request into a shell command, which
+                                 is shown for confirmation and then run in a
+                                 visible terminal (see nl_command / run below)
   * type "verb args..."       -> passed to intentd verbatim
                                  (start/resume/gather/hold/release/status)
   * type anything else        -> treated as `resume <text>`
@@ -14,6 +18,12 @@ per task (straight from spans.db, read-only). Three input behaviors:
 The intent goes to intentd's unix socket (socket-activated, so intentd
 need not be running); falls back to the intentd CLI if the socket is
 unavailable. Outcome is surfaced via notify-send.
+
+The "> ..." bar runs entirely on the local model via mool-ailib's quiet
+`ai_ask` (private; nothing leaves the machine). Because Ollama is delivered
+hybrid (installed on first use), the bar degrades gracefully -- if the model
+isn't set up yet it just tells you to run `mool ai` once, rather than blocking
+the launcher.
 """
 
 import json
@@ -33,6 +43,20 @@ DB_CANDIDATES = [os.environ.get("MOOL_DB"), "/var/lib/mool/spans.db",
 WOFI = ["wofi", "--dmenu", "--prompt", "mool ❯", "--lines", "14",
         "--width", "720", "--location", "center",
         "--cache-file", "/dev/null"]
+
+# Shown at the top of the list so the "> ..." bar is discoverable. It is inert:
+# selecting it just closes (the user then retypes with a real request).
+NL_HINT = "＞  ask AI to build & run a command - start your input with  >"
+
+# The local model that turns a request into one shell command. Kept terse and
+# strict so the output is a command, not prose.
+NL_SYSTEM = (
+    "You are a command generator for Arch Linux running Hyprland/Wayland.\n"
+    "Convert the user's request into a SINGLE shell command line.\n"
+    "Output ONLY the command: no explanation, no markdown, no backticks, no $ prompt.\n"
+    "If the request is unclear, unsafe, or destructive, output exactly: NONE\n\n"
+    "Request: {req}\nCommand:"
+)
 
 
 def recent_spans():
@@ -82,8 +106,88 @@ def notify(ok, title, lines):
                     title, "\n".join(lines[:6])])
 
 
+# --- natural-language command bar -------------------------------------------
+
+def ai_ask(prompt):
+    """Run mool-ailib's quiet ai_ask -> (ready, text).
+
+    ready is False when the local model isn't set up yet (so the caller can
+    point the user at `mool ai` instead of failing silently)."""
+    lib = shutil.which("mool-ailib") or "/usr/local/bin/mool-ailib"
+    if not Path(lib).exists():
+        return False, ""
+    # $0 = the library to source, $1 = the prompt. ai_ask returns non-zero and
+    # prints nothing when the model isn't ready.
+    proc = subprocess.run(
+        ["bash", "-c", '. "$0"; ai_ask "$1"', lib, prompt],
+        capture_output=True, text=True)
+    return proc.returncode == 0, proc.stdout.strip()
+
+
+def clean_command(text):
+    """Reduce a model reply to a single runnable command line (or "")."""
+    text = text.strip()
+    # Drop a ```...``` fence if the model wrapped the command in one.
+    text = re.sub(r"^```[a-zA-Z]*\n?|\n?```$", "", text).strip()
+    # Take the first non-empty line and strip a leading shell prompt.
+    for line in text.splitlines():
+        line = line.strip().lstrip("`").rstrip("`").strip()
+        line = re.sub(r"^\$\s+", "", line)
+        if line:
+            return "" if line.upper() == "NONE" else line
+    return ""
+
+
+def run(cmd):
+    """Show the command in a visible terminal and run it after a final Enter.
+
+    The terminal echoes the command first and pauses at the end, so output and
+    errors stay on screen -- and the user still has a Ctrl-C escape hatch before
+    it executes. $1 carries the command as a positional arg (no shell-quoting
+    games); eval runs it so pipes/redirects work as intended."""
+    script = (
+        r'printf "\033[36m$ %s\033[0m\n" "$1";'
+        r'read -rp "Enter to run · Ctrl-C to abort " _ || exit 0;'
+        r'eval "$1"; s=$?; echo;'
+        r'read -rp "[exit $s] Press Enter to close. " _'
+    )
+    subprocess.Popen(["foot", "-e", "bash", "-lc", script, "mool-run", cmd])
+
+
+def nl_command(request):
+    """Handle a "> ..." request: ask the model, confirm, run. Returns exit code."""
+    request = request.strip()
+    if not request:
+        return 0
+
+    ready, reply = ai_ask(NL_SYSTEM.format(req=request))
+    if not ready:
+        notify(False, "Local AI not set up",
+               ["Run  mool ai  once in a terminal to install the local model,",
+                "then the  >  command bar works here."])
+        return 1
+    cmd = clean_command(reply)
+    if not cmd:
+        notify(False, "Couldn't build a command",
+               [f"for: {request}", "Try rephrasing, more specifically."])
+        return 1
+
+    # Confirm before running anything. Selecting the command line or "Run" runs
+    # it; "Cancel" (or dismissing) aborts.
+    confirm = subprocess.run(
+        ["wofi", "--dmenu", "--prompt", "run? ❯", "--lines", "4",
+         "--width", "720", "--location", "center", "--cache-file", "/dev/null"],
+        input=f"{cmd}\n▶ Run in terminal\n✖ Cancel",
+        capture_output=True, text=True)
+    sel = confirm.stdout.strip()
+    if not sel or sel.startswith("✖"):
+        return 0
+    run(cmd)
+    return 0
+
+
 def main():
-    entries, mapping = [], {}
+    entries, mapping = [NL_HINT], {}
     for task, digest, _ts in recent_spans():
         slug = task.removeprefix("mool-task-")
         line = f"{slug}   ·   {digest[:96]}"
@@ -93,13 +197,15 @@ def main():
     wofi = subprocess.run(WOFI, input="\n".join(entries),
                           capture_output=True, text=True)
     choice = wofi.stdout.strip()
-    if not choice:                      # dismissed
+    if not choice or choice == NL_HINT:     # dismissed / picked the inert hint
         return 0
 
     if choice in mapping:
         # quotes would confuse intentd's shlex; the digest works without them
         query = re.sub(r"[\"']", "", mapping[choice])
         intent = f"resume {query}"
+    elif choice.startswith(">"):
+        return nl_command(choice[1:])
     elif choice.split()[0].lower() in VERBS:
         intent = choice
     else:

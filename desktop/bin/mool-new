@@ -11,6 +11,12 @@
 # It prefers the stack's own tooling when present (cargo new, go mod init, npm
 # create vite) and falls back to writing template files, so it degrades sanely
 # on a box where a given stack was not selected at install time.
+#
+# You can also describe what you want in plain English --
+# `mool new "a fastapi service with postgres"` -- and the local model maps it to
+# the closest known stack + a name (confirmed before anything is created). The
+# scaffolds themselves stay deterministic and trusted; the AI only resolves
+# intent and adds a MOOL-NOTES.md with tailored next steps.
 set -euo pipefail
 
 die()  { echo -e "\e[31mmool new: $*\e[0m" >&2; exit 1; }
@@ -24,6 +30,7 @@ usage() {
 mool new -- scaffold a project
 
 Usage: mool new <type> [name]
+       mool new "<describe what you want>"     (local AI picks the stack)
 
 Types: $TYPES
 
@@ -31,18 +38,67 @@ Examples:
   mool new cpp hello
   mool new python myapp
   mool new react webapp
-  mool new fastapi api
+  mool new "a fastapi service with postgres and auth"
 EOF
+}
+
+# ai_resolve <description>: map a free-text request to a known scaffold type +
+# a project name using the local model. Sets TYPE/NAME and returns 0; returns 1
+# if the AI isn't set up or can't confidently map the request (caller then falls
+# back to the normal "unknown type" error). Quiet tier -- never installs/pulls.
+ai_resolve() {
+    local desc="$1" lib reply line type name
+    lib="$(command -v mool-ailib 2>/dev/null || true)"
+    [[ -n $lib ]] || lib="$(dirname "$(readlink -f "$0")")/mool-ailib"
+    [[ -r $lib ]] || return 1
+    . "$lib"
+    ai_available || return 1
+    say "Interpreting your request with the local AI…"
+    reply="$(ai_ask "Map this project request to a scaffold.
+Request: $desc
+
+Reply with ONE line: <type> <name>
+ - <type> is exactly one of: $TYPES
+ - <name> is a short kebab-case directory name, no spaces
+If nothing fits, reply exactly: NONE")" || return 1
+    # Scan for the first line whose first word is a known type. This tolerates a
+    # chatty preamble, a code fence, or stray backticks the model may have added
+    # (a "```"/backtick-only line strips to empty and is skipped).
+    while IFS= read -r line; do
+        line="${line//\`/}"
+        read -r type name <<< "$line"       # first word, then the remainder
+        [[ -z $type ]] && continue
+        [[ $type == NONE ]] && return 1
+        case " $TYPES " in *" $type "*) : ;; *) continue ;; esac
+        name="$(printf '%s' "${name:-}" | tr 'A-Z ' 'a-z-' | tr -cd 'a-z0-9._-')"
+        [[ -n $name ]] || name="${type}-app"
+        TYPE="$type"; NAME="$name"
+        return 0
+    done <<< "$reply"
+    return 1
 }
 
 [[ $# -ge 1 ]] || { usage; exit 0; }
 case "$1" in -h|--help|help) usage; exit 0 ;; esac
 
 TYPE="$1"
-NAME="${2:-${TYPE}-app}"
-
-# Validate type early so we don't create a directory for a typo.
-case " $TYPES " in *" $TYPE "*) : ;; *) die "unknown type '$TYPE'. Supported: $TYPES" ;; esac
+AI_DESC=""
+# A known type -> scaffold it directly. Anything else -> treat the whole input
+# as a natural-language request and let the local AI resolve it.
+if [[ " $TYPES " == *" $TYPE "* ]]; then
+    NAME="${2:-${TYPE}-app}"
+elif ai_resolve "$*"; then
+    AI_DESC="$*"
+    echo -e "\e[36m>> Interpreted as:\e[0m a $TYPE project named '$NAME'"
+    if [[ -t 0 ]]; then
+        read -rp "Create it? [Y/n]: " a || a=""
+        [[ $a =~ ^[Nn] ]] && { echo "Cancelled."; exit 0; }
+    fi
+else
+    die "unknown type '$TYPE'. Supported: $TYPES
+Or describe what you want, e.g.  mool new \"a fastapi service with postgres\"
+(natural-language mode needs the local AI - run 'mool ai' once to set it up)."
+fi
 
 # Never clobber existing work: refuse a target that already has contents.
 if [[ -e $NAME ]]; then
@@ -202,6 +258,21 @@ case "$TYPE" in
     go)      scaffold_go ;;
     rust)    scaffold_rust ;;
 esac
+
+# For a natural-language request, drop an AI-written notes file with the extra
+# libraries and next steps that request implies. Best-effort: the scaffold is
+# already complete and trusted, so a failure here is harmless. Written before
+# git_init so it lands in the initial commit. (ai_ask/say came from mool-ailib,
+# sourced by ai_resolve.)
+if [[ -n $AI_DESC && -d $NAME ]]; then
+    notes="$(ai_ask "A developer asked for: \"$AI_DESC\".
+It was scaffolded as a $TYPE project named $NAME. In concise markdown, list the extra packages/libraries that request implies and the exact command to add them, then 2-3 concrete next steps. Do not repeat basic build/run instructions.")" || notes=""
+    if [[ -n $notes ]]; then
+        { echo "# Mool AI notes"; echo; echo "_Request: $AI_DESC_"; echo; echo "$notes"; } \
+            > "$NAME/MOOL-NOTES.md"
+        say "AI suggestions written to $NAME/MOOL-NOTES.md"
+    fi
+fi
 
 # react (vite) and rust (cargo) initialise their own git repo; for the rest,
 # make the first commit so the project starts versioned out of the box.

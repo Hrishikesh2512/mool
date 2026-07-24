@@ -14,7 +14,7 @@ import sys
 SHEET = [
     "──  Apps & search  ──────────────────────────",
     "Super + A          App launcher (apps + web search)",
-    "Super + Space      Intent HUD (start/resume/…)",
+    "Super + Space      Intent HUD (start/resume/…; \"> ask AI to run a command\")",
     "Super + Return     Terminal",
     "Super + E          Files",
     "Super + B          Browser",

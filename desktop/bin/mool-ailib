@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+#
+# mool-ailib -- the local-AI core, sourced by every Mool tool that talks to the
+# model (`mool ai`, the shell error hook, and future AI-powered centers). It is
+# the single place that knows how to reach Ollama, so no other script has to
+# re-implement daemon start / model-pull / prompting (the same reason
+# mool-pkglib backs the Package Center).
+#
+# Everything is local and private: prompts go to a local Ollama daemon and never
+# leave the machine. Ollama is delivered *hybrid* (not baked into the base
+# image), so callers come in two flavours:
+#
+#   Interactive  ai_run / ai_ensure    -- may install Ollama, pull a model, use
+#                                          sudo, and print progress. For a human
+#                                          at a prompt (this is what `mool ai`
+#                                          uses).
+#   Quiet        ai_available / ai_ask -- never prompt, never sudo, never pull a
+#                                          heavy model. Return non-zero if the AI
+#                                          can't answer right now. For scripts
+#                                          and shell hooks that must stay silent
+#                                          when AI isn't set up yet.
+#
+# This file is meant to be *sourced*, not executed.
+
+# Model used for every prompt (overridable per-call via the environment).
+MOOL_AI_MODEL="${MOOL_AI_MODEL:-${OLLAMA_MODEL:-llama3.2}}"
+
+# Small helpers -- only define them if the sourcing script hasn't already, so we
+# don't clobber a caller's own say()/have().
+command -v say  >/dev/null 2>&1 || say()  { echo -e "\e[36m>> $*\e[0m"; }
+command -v have >/dev/null 2>&1 || have() { command -v "$1" >/dev/null 2>&1; }
+
+# --- interactive tier -------------------------------------------------------
+
+# Offer to provision Ollama + the default model on a box that doesn't have it.
+# Interactive by design: prompts, uses sudo, downloads. Exits non-zero if the
+# user declines or provisioning fails.
+ai_install_ollama() {
+    echo -e "\e[33mLocal AI (Ollama) is not installed.\e[0m"
+    read -rp "Install it now? [y/N]: " a; [[ $a =~ ^[Yy] ]] || return 1
+    # -Syu (not -S): a fresh image has no sync dbs, so a bare -S fails with
+    # "target not found: ollama" even though it's in the official repos.
+    if sudo pacman -Syu --needed --noconfirm ollama; then
+        :
+    elif have paru && paru -S --needed --noconfirm ollama; then
+        :
+    else
+        echo "Could not install ollama from the repos or AUR." >&2
+        echo "Check your network/mirrors, or install ollama manually, then retry." >&2
+        return 1
+    fi
+    sudo systemctl enable --now ollama.service 2>/dev/null || true
+    say "Pulling model: $MOOL_AI_MODEL (one-time download)"
+    ollama pull "$MOOL_AI_MODEL"
+}
+
+# Make sure Ollama is installed, running, and the model is present -- installing
+# and pulling interactively as needed. Returns non-zero if it can't get there.
+ai_ensure() {
+    have ollama || ai_install_ollama || return 1
+    # The daemon may be lazy on a fresh install; nudge it up.
+    ollama list >/dev/null 2>&1 || sudo systemctl start ollama.service 2>/dev/null || true
+    if ! ollama list 2>/dev/null | awk '{print $1}' | grep -q "^${MOOL_AI_MODEL}\(:\| \|$\)"; then
+        say "Fetching model $MOOL_AI_MODEL (one-time)"; ollama pull "$MOOL_AI_MODEL"
+    fi
+}
+
+# ai_run <prompt>: stream the model's reply to the terminal (for a human).
+ai_run() {
+    ai_ensure || return 1
+    printf '%s\n' "$1" | ollama run "$MOOL_AI_MODEL"
+}
+
+# --- quiet tier (for scripts / shell hooks) ---------------------------------
+
+# ai_available: is the AI ready to answer *right now* without any setup? True
+# only when Ollama is installed, the daemon answers, and the model is present.
+# Never prompts, never sudos, never pulls -- safe to call from a shell hook.
+ai_available() {
+    have ollama || return 1
+    ollama list >/dev/null 2>&1 || return 1
+    ollama list 2>/dev/null | awk '{print $1}' | grep -q "^${MOOL_AI_MODEL}\(:\| \|$\)"
+}
+
+# ai_ask <prompt>: print the model's reply as plain text (no streaming UI, no
+# colour). Returns non-zero -- printing nothing -- if the AI isn't ready, so
+# callers can fall back cleanly. This is the programmatic entry point.
+ai_ask() {
+    ai_available || return 1
+    printf '%s\n' "$1" | ollama run "$MOOL_AI_MODEL" 2>/dev/null
+}

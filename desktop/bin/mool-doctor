@@ -11,19 +11,77 @@
 #
 # Read-only: it never changes anything. Exit status is non-zero if any check
 # FAILs, so it is also usable in scripts / CI-style checks.
+#
+#   mool doctor              the report (default)
+#   mool doctor --explain    the report + a local-AI walkthrough of the issues
+#                            (still read-only: it explains, it doesn't fix)
 set -uo pipefail
 
+usage() {
+    cat <<'EOF'
+mool doctor -- system health report (read-only)
+
+Usage:
+  mool doctor              Run the health checks and print a verdict per line
+  mool doctor --explain    Also get a local-AI walkthrough of any issues found
+
+-e / --explain uses the private local model (via `mool ai`); it explains the
+causes and fixes but never changes anything.
+EOF
+}
+
+EXPLAIN=0
+case "${1:-}" in
+    -e|--explain|--ai) EXPLAIN=1 ;;
+    -h|--help|help)    usage; exit 0 ;;
+    "")                ;;
+    *)                 echo "mool doctor: unknown option '$1'" >&2; echo; usage; exit 2 ;;
+esac
+
 ok=0; warn=0; fail=0
+# Each WARN/FAIL is also stashed as "SEVERITY|message|fixhint" so --explain can
+# hand the whole list to the AI at the end.
+PROBLEMS=()
 OK()   { echo -e "  \e[32m[ OK ]\e[0m $1"; ok=$((ok+1)); }
-WARN() { echo -e "  \e[33m[WARN]\e[0m $1${2:+   → $2}"; warn=$((warn+1)); }
-FAIL() { echo -e "  \e[31m[FAIL]\e[0m $1${2:+   → $2}"; fail=$((fail+1)); }
+WARN() { echo -e "  \e[33m[WARN]\e[0m $1${2:+   → $2}"; warn=$((warn+1)); PROBLEMS+=("WARN|$1|${2:-}"); }
+FAIL() { echo -e "  \e[31m[FAIL]\e[0m $1${2:+   → $2}"; fail=$((fail+1)); PROBLEMS+=("FAIL|$1|${2:-}"); }
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# --explain: source the shared AI core and have the local model walk through the
+# issues the report found. Quiet tier only -- never installs/pulls (that would
+# break doctor's read-only promise); if the model isn't set up, it says so.
+ai_explain() {
+    local lib; lib="$(command -v mool-ailib 2>/dev/null || true)"
+    [[ -n $lib ]] || lib="$(dirname "$(readlink -f "$0")")/mool-ailib"
+    [[ -r $lib ]] || { echo -e "\n\e[33mAI walkthrough unavailable: mool-ailib not found.\e[0m"; return; }
+    . "$lib"
+    if ! ai_available; then
+        echo -e "\n\e[33mLocal AI isn't set up yet - run 'mool ai' once to install it, then retry --explain.\e[0m"
+        return
+    fi
+
+    local list="" p sev msg fix
+    for p in "${PROBLEMS[@]}"; do
+        IFS='|' read -r sev msg fix <<< "$p"
+        list+="- [$sev] $msg"
+        [[ -n $fix ]] && list+="  (suggested fix: $fix)"
+        list+=$'\n'
+    done
+
+    echo
+    echo -e "\e[36m== AI walkthrough ==\e[0m  (local model, private)"
+    ai_ask "You are a senior Arch Linux administrator helping a developer fix their machine.
+The 'mool doctor' health check found these issues on this system:
+
+$list
+For each issue, in 1-2 sentences, explain the likely cause and give the exact command to fix it -- prefer the suggested mool/pacman command when one is shown. Be concise and practical, order by severity (FAIL before WARN), and do not invent issues that are not in the list."
+}
 
 echo -e "\e[36m== mool doctor ==\e[0m  $(uname -sr), up $(uptime -p 2>/dev/null | sed 's/^up //')"
 echo
 
 # --- disk space on the root filesystem ---------------------------------------
-read -r used pct avail < <(df -P --output=pcent,avail / | awk 'NR==2{gsub("%","",$1); print $1" "$1" "$2}')
+read -r used pct avail < <(df --output=pcent,avail / | awk 'NR==2{gsub("%","",$1); print $1" "$1" "$2}')
 human_avail="$(df -h --output=avail / | awk 'NR==2{print $1}')"
 if   (( pct >= 95 )); then FAIL "Root disk ${pct}% full ($human_avail free)" "mool clean"
 elif (( pct >= 85 )); then WARN "Root disk ${pct}% full ($human_avail free)" "mool clean"
@@ -74,4 +132,14 @@ have ollama && OK "Local AI present (ollama)"   || WARN "Local AI not installed"
 # --- verdict -----------------------------------------------------------------
 echo
 echo -e "\e[36m== summary ==\e[0m  \e[32m$ok OK\e[0m  \e[33m$warn warn\e[0m  \e[31m$fail fail\e[0m"
+
+# --- optional AI walkthrough of the issues -----------------------------------
+if (( ${#PROBLEMS[@]} > 0 )); then
+    if (( EXPLAIN )); then
+        ai_explain
+    else
+        echo -e "\e[2mTip: 'mool doctor --explain' walks through the ${#PROBLEMS[@]} issue(s) with the local AI.\e[0m"
+    fi
+fi
+
 (( fail == 0 )) || exit 1
